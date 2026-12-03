@@ -21,7 +21,7 @@ public sealed class FolderReconcilerTests : IDisposable
     {
         Directory.CreateDirectory(_root);
         using var db = NewDb();
-        SchemaUpgrader.EnsureTablesAsync(db).GetAwaiter().GetResult();
+        db.Database.EnsureCreated();   // v2.2.x creates its schema this way (Program.cs)
     }
 
     // ---------- the reported failure ----------
