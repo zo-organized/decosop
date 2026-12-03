@@ -34,6 +34,61 @@ public static class FileScanUtil
             .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
             .Select(IReadOnlyList<string> (p) => p.Split('/'));
 
+    /// <summary>
+    /// Folder-by-folder walk under baseDir that, unlike <see cref="WalkFiles"/>, reports which
+    /// folders could NOT be read (relative path, forward slashes, "" = the root itself). The
+    /// reconciler must not treat files under an unreadable folder as deleted. Hidden/system
+    /// entries and ~$ lock files are skipped, matching <see cref="WalkFiles"/>.
+    /// </summary>
+    public static TreeScan ScanTree(string baseDir)
+    {
+        var files = new List<(string RelPath, string FullPath)>();
+        var dirs = new List<string>();
+        var failed = new List<string>();
+        var opts = new EnumerationOptions { IgnoreInaccessible = false, RecurseSubdirectories = false };
+
+        var pending = new Stack<string>();
+        pending.Push(baseDir);
+        while (pending.Count > 0)
+        {
+            var dir = pending.Pop();
+            var rel = dir == baseDir ? "" : Path.GetRelativePath(baseDir, dir).Replace('\\', '/');
+            List<string> dirFiles, subDirs;
+            try
+            {
+                dirFiles = Directory.EnumerateFiles(dir, "*", opts).ToList();
+                subDirs = Directory.EnumerateDirectories(dir, "*", opts).ToList();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                failed.Add(rel);
+                continue;
+            }
+
+            foreach (var f in dirFiles)
+                if (!Path.GetFileName(f).StartsWith("~$"))
+                    files.Add((Path.GetRelativePath(baseDir, f).Replace('\\', '/'), f));
+            foreach (var d in subDirs)
+            {
+                // Don't follow junctions / symbolic links: one pointing back up the tree would loop
+                // and import endless copies. LinkTarget is null for ordinary folders, including
+                // OneDrive cloud placeholders (their reparse point is not a link).
+                try { if (new DirectoryInfo(d).LinkTarget is not null) continue; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failed.Add(Path.GetRelativePath(baseDir, d).Replace('\\', '/')); continue; }
+                dirs.Add(Path.GetRelativePath(baseDir, d).Replace('\\', '/'));
+                pending.Push(d);
+            }
+        }
+
+        files.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.RelPath, b.RelPath));
+        return new TreeScan(files, dirs, failed);
+    }
+
+    public sealed record TreeScan(
+        IReadOnlyList<(string RelPath, string FullPath)> Files,
+        IReadOnlyList<string> Directories,
+        IReadOnlyList<string> FailedDirectories);
+
     /// <summary>File title = the file name without its extension, verbatim (the extension shows as a badge).</summary>
     public static string CleanTitle(string filename) => Path.GetFileNameWithoutExtension(filename);
 

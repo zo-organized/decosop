@@ -113,11 +113,11 @@ public class FolderSyncBackgroundService : BackgroundService
 
     private Task RunSopAsync(CancellationToken ct) =>
         RunAsync(_sopGate, _opts.Sop.Root, SyncScope.Sop, ct,
-            (db, root, c) => FolderReconciler.ReconcileAsync<SopCategory, SopFile>(db, root, nameof(SopCategory), nameof(SopFile), c));
+            (db, root, c) => FolderReconciler.ReconcileAsync<SopCategory, SopFile>(db, root, nameof(SopCategory), nameof(SopFile), c, _logger));
 
     private Task RunDocAsync(CancellationToken ct) =>
         RunAsync(_docGate, _opts.Doc.Root, SyncScope.Doc, ct,
-            (db, root, c) => FolderReconciler.ReconcileAsync<DocumentCategory, OfficeDocument>(db, root, nameof(DocumentCategory), nameof(OfficeDocument), c));
+            (db, root, c) => FolderReconciler.ReconcileAsync<DocumentCategory, OfficeDocument>(db, root, nameof(DocumentCategory), nameof(OfficeDocument), c, _logger));
 
     private async Task RunAsync(SemaphoreSlim gate, string? root, SyncScope scope, CancellationToken ct,
         Func<AppDbContext, string, CancellationToken, Task<FolderReconciler.Result>> reconcile)
