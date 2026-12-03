@@ -193,6 +193,75 @@ public sealed class FolderReconcilerTests : IDisposable
         await AssertSecondPassChangesNothing();
     }
 
+    // ---------- case-only renames ----------
+
+    [Fact]
+    public async Task CaseOnlyFolderRename_RenamesCategoryInPlace()
+    {
+        Write("Folder/a.docx", 3);
+        await Sync();
+        var cat = Assert.Single(Cats());
+        var file = Row("Folder/a.docx");
+        await using (var db = NewDb())
+        {
+            db.UserPreferences.Add(new UserPreference { ClientId = "10.0.0.7", EntityType = nameof(SopCategory), EntityId = cat.Id, IsFavorited = true });
+            await db.SaveChangesAsync();
+        }
+
+        RenameCaseOnly("Folder", "folder");
+        await Sync();
+
+        var after = Assert.Single(Cats());   // no empty "Folder" twin left behind
+        Assert.Equal((cat.Id, "folder"), (after.Id, after.Name));
+        Assert.Equal(file.Id, Row("folder/a.docx").Id);
+        await using (var db = NewDb())
+            Assert.Equal(cat.Id, db.UserPreferences.Single(p => p.EntityType == nameof(SopCategory)).EntityId);
+        await AssertSecondPassChangesNothing();
+    }
+
+    [Fact]
+    public async Task CaseOnlyFileRename_KeepsId()
+    {
+        Write("A/foo.docx", 3);
+        await Sync();
+        var id = Row("A/foo.docx").Id;
+
+        RenameCaseOnly("A/foo.docx", "A/Foo.docx");
+        await Sync();
+
+        var row = Row("A/Foo.docx");
+        Assert.Equal((id, "Foo"), (row.Id, row.Title));
+        await AssertSecondPassChangesNothing();
+    }
+
+    [Fact]
+    public async Task RootFilesBesideLowercaseGeneralFolder_IsStable()
+    {
+        Write("X.docx", 3);           // root files use the "General" category
+        Write("general/Y.docx", 4);   // a real folder spelled differently
+        await Sync();
+        await AssertSecondPassChangesNothing();   // must not rename General <-> general every pass
+    }
+
+    // ---------- folder links ----------
+
+    [Fact]
+    public async Task JunctionLoop_IsNotFollowed()
+    {
+        Write("A/f.txt", 3);
+        var link = P("A/loop");
+        var mk = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+            "cmd.exe", $"/c mklink /J \"{link}\" \"{P("A")}\"") { CreateNoWindow = true, UseShellExecute = false })!;
+        mk.WaitForExit();
+        Assert.True(Directory.Exists(link), "test setup: junction was not created");
+
+        var r = await Sync();
+
+        Assert.Equal(1, r.Added);
+        Assert.Equal("A/f.txt", Assert.Single(Files()).StoredFileName);
+        Directory.Delete(link);   // remove the junction itself, not its target
+    }
+
     // ---------- only delete what we could actually see ----------
 
     [Fact]
@@ -386,6 +455,13 @@ public sealed class FolderReconcilerTests : IDisposable
         File.WriteAllBytes(P(rel), new byte[bytes]);
     }
     private void Delete(string rel) => File.Delete(P(rel));
+    private void RenameCaseOnly(string from, string to)
+    {
+        // Two steps: a direct case-only rename isn't reliable on Windows.
+        var tmp = P(from) + ".renaming";
+        if (Directory.Exists(P(from))) { Directory.Move(P(from), tmp); Directory.Move(tmp, P(to)); }
+        else { File.Move(P(from), tmp); File.Move(tmp, P(to)); }
+    }
     private void Move(string from, string to)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(P(to))!);

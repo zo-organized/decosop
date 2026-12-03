@@ -70,6 +70,11 @@ public static class FileScanUtil
                     files.Add((Path.GetRelativePath(baseDir, f).Replace('\\', '/'), f));
             foreach (var d in subDirs)
             {
+                // Don't follow junctions / symbolic links: one pointing back up the tree would loop
+                // and import endless copies. LinkTarget is null for ordinary folders, including
+                // OneDrive cloud placeholders (their reparse point is not a link).
+                try { if (new DirectoryInfo(d).LinkTarget is not null) continue; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failed.Add(Path.GetRelativePath(baseDir, d).Replace('\\', '/')); continue; }
                 dirs.Add(Path.GetRelativePath(baseDir, d).Replace('\\', '/'));
                 pending.Push(d);
             }

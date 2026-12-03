@@ -159,13 +159,31 @@ public static class FolderReconciler
             // --- 1. Categories for every target folder (no file rows are dirty yet) ---
             phase = "create categories";
             var catSet = db.Set<TCat>();
+            var neededChains = new HashSet<string>(StringComparer.Ordinal);   // exact-case folder chains this pass needs
             async Task<int> EnsureChainAsync(IReadOnlyList<string> chain)
             {
                 int? parentId = null;
-                foreach (var name in chain)
+                for (int i = 0; i < chain.Count; i++)
                 {
+                    var name = chain[i];
                     var key = (parentId ?? -1, name);
                     if (catByKey.TryGetValue(key, out var existing)) { parentId = existing.Id; continue; }
+
+                    // Case-only folder rename ("Folder" -> "folder"): rename the category in place so
+                    // it keeps its Id and favorites, instead of leaving an empty twin behind. Skipped
+                    // when the old spelling is itself still wanted this pass (e.g. "General" for root files).
+                    var prefix = string.Join("/", chain.Take(i));
+                    var twin = catByKey.FirstOrDefault(kv => kv.Key.Parent == (parentId ?? -1)
+                        && string.Equals(kv.Key.Name, name, StringComparison.OrdinalIgnoreCase)).Value;
+                    if (twin is not null && !neededChains.Contains(prefix.Length == 0 ? twin.Name : prefix + "/" + twin.Name))
+                    {
+                        catByKey.Remove((parentId ?? -1, twin.Name));
+                        twin.Name = name;
+                        await db.SaveChangesAsync(ct);
+                        catByKey[key] = twin;
+                        parentId = twin.Id;
+                        continue;
+                    }
 
                     var sort = catMaxSort.GetValueOrDefault(parentId ?? -1, -1) + 1;
                     catMaxSort[parentId ?? -1] = sort;
@@ -178,6 +196,10 @@ public static class FolderReconciler
                 return parentId!.Value;
             }
             var catFor = new Dictionary<string, int>(StringComparer.Ordinal);
+            var targetChains = present.Select(p => p.Disk).Concat(moves.Select(m => m.Disk)).Concat(newOnDisk)
+                .Select(d => d.Chain).ToList();
+            foreach (var chain in targetChains)
+                for (int i = 1; i <= chain.Count; i++) neededChains.Add(string.Join("/", chain.Take(i)));
             foreach (var d in present.Select(p => p.Disk).Concat(moves.Select(m => m.Disk)).Concat(newOnDisk))
                 catFor[d.StoredName] = await EnsureChainAsync(d.Chain);
 
