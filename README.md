@@ -182,6 +182,10 @@ Uninstall from **Add or Remove Programs**, or run the uninstaller in the install
 
 ## Development
 
+**Branching:** always create work branches from `development` and open pull requests into
+`development`. Merge, release and installation are separate approvals. Full process:
+[docs/GIT-PROTOCOL.md](docs/GIT-PROTOCOL.md).
+
 ```powershell
 dotnet run
 ```
