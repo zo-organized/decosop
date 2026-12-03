@@ -1,0 +1,158 @@
+# Git Protocol
+
+How changes move from your machine to DECO-HOST, and why each step exists. Same process as
+OpenDentalAutomation (`docs/GIT-PROTOCOL.md` there), adapted where DecoSOP differs.
+
+```
+feature branch  →  development  →  testing  →  main  →  tag vX.Y.Z  →  install on DECO-HOST
+  (your work)      (integration)   (release      (production)  (builds the     (separate approval)
+                                    candidate)                  installer)
+```
+
+Every arrow is a **pull request**. Nobody commits directly to `development`, `testing`, or `main`.
+
+> **DecoSOP today:** there is no `testing` branch yet and no CI on pull requests (only the release
+> workflow runs tests, when a tag is pushed). Until those exist, run the tests yourself before every
+> pull request, and promote `development` → `main` by pull request. When `testing` is created, use
+> the full flow above.
+
+---
+
+## The branches
+
+| Branch | What it holds | Who writes to it |
+|---|---|---|
+| feature branch (e.g. `feature/sop-module`, `fix/…`, `docs/…`) | One piece of work in progress | You, directly |
+| `development` | Finished features, combined | Pull requests from feature branches only |
+| `testing` *(not created yet)* | A release candidate being validated | Pull requests from `development` only |
+| `main` | What is released for DECO-HOST | Pull requests from `testing` (or `development` until `testing` exists) |
+| `release/vX.Y.Z` | A fix-only release cut from the previous tag (see Hotfixes) | You, for that release only |
+
+**Why separate branches:** each level is a little more trusted than the one below it. A half-finished
+feature can't break anyone else's work, and nothing reaches DECO-HOST without being tried first.
+
+---
+
+## Step 1 — Start a feature branch **from `development`**
+
+```bash
+git checkout development
+git pull
+git checkout -b feature/my-feature
+git push -u origin feature/my-feature
+```
+
+**Always branch from `development`, freshly pulled — never from `main` or another feature branch.**
+Your work then starts from the latest combined code, and the pull request into `development` shows
+only your change.
+
+## Step 2 — Work and commit
+
+```bash
+git add <files>
+git commit -m "Short summary of what changed and why"
+git push
+```
+
+Before committing:
+
+- Build with 0 errors and run the tests:
+  `dotnet test tests/DecoSOP.Tests/DecoSOP.Tests.csproj`
+- Never commit secrets, `appsettings.Production.json`, database files (`*.db`), or anything from
+  the practice's SOP/document folders.
+
+## Step 3 — Catch up with `development` (if it moved)
+
+```bash
+git fetch
+git merge origin/development
+```
+
+Resolve conflicts on your branch, where it's safe.
+
+## Step 4 — Open a pull request into `development`
+
+Base `development`, compare your branch:
+`https://github.com/zo-organized/decosop/compare/development...feature/my-feature`
+
+Describe *what* changed and *why* — that description is the permanent record. State which tests you
+ran, since there is no CI on pull requests yet.
+
+## Step 5 — Merge the pull request
+
+**Only with Jennifer's word.** A merge is not a release, and a release is not an installation; each
+needs its own approval.
+
+Then tidy up:
+
+```bash
+git checkout development
+git pull
+git branch -d feature/my-feature
+git push origin --delete feature/my-feature
+```
+
+(`-d` refuses to delete unmerged work, so it's a safe check.)
+
+## Step 6 — Promote to `testing` (once it exists)
+
+Pull request: base `testing`, compare `development`. Build a test installer from `testing` and try it
+on a test machine — including an **upgrade over a copy of the current DECO-HOST database**.
+
+## Step 7 — Promote to `main` and release
+
+Pull request into `main` (from `testing`, or from `development` until `testing` exists). Then, with
+Jennifer's approval to release:
+
+```bash
+git checkout main
+git pull
+git tag v2.3.0
+git push origin v2.3.0
+```
+
+Pushing the tag runs [`release.yml`](../.github/workflows/release.yml): tests, publish, installer,
+GitHub Release. The in-app updater on DECO-HOST looks at this repository's latest release.
+
+Version numbers: last number for fixes (2.2.2 → 2.2.3), middle number for features (2.2.3 → 2.3.0).
+
+## Step 8 — Install on DECO-HOST (separate approval)
+
+1. Take a stopped-service backup of the data folder, outside the synced folders.
+   Target the service by its **exact name `DecoSOP`** — never a wildcard (`*DecoSOP*` also matches
+   the GitHub runner service).
+2. Install the release.
+3. Run the agreed acceptance check for that release, and keep the backup until it passes.
+
+---
+
+## Hotfixes (fix-only release while `main` holds unreleased features)
+
+Used for v2.2.3: `main` held the unreleased Online Binder, but the sync fix had to ship alone.
+
+1. Branch `release/vX.Y.Z` from the **previous release tag**, not from `main`.
+2. Cherry-pick only the fix commits (already merged to `main` through a normal pull request).
+3. Check the full diff against the previous tag contains only the fix; run the tests on that exact commit.
+4. Tag that tested commit. The tag keeps the commits, so the `release/…` branch can be deleted afterwards.
+
+---
+
+## Quick reference
+
+| I want to… | Do this |
+|---|---|
+| Start new work | Branch from freshly pulled `development` |
+| Save and back up work | Commit, push |
+| Get my feature into `development` | Run tests → pull request → Jennifer's OK → merge |
+| Ship a release | Pull request into `main` → Jennifer's OK → tag `vX.Y.Z` |
+| Ship one urgent fix alone | Hotfix route above |
+| Install on DECO-HOST | Separate approval; exact service name `DecoSOP` |
+
+## Things to never do
+
+- Commit directly to `development`, `testing`, or `main`.
+- Branch new work from `main` or from another feature branch.
+- Merge, tag, or install without Jennifer's explicit word for that step.
+- Force-push to a shared branch.
+- Delete a branch with unmerged work (`git branch -D`) without checking nothing unique is on it.
+- Use a wildcard to stop or start Windows services on DECO-HOST.
