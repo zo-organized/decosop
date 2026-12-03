@@ -44,8 +44,9 @@ public static class FolderReconciler
     }
 
     /// <summary>Reads the folder tree (metadata only) into a <see cref="DiskScan"/>.</summary>
-    internal static DiskScan ScanDisk(string root, CancellationToken ct = default)
+    internal static DiskScan ScanDisk(string root, CancellationToken ct = default, Func<string, FileInfo>? readInfo = null)
     {
+        readInfo ??= path => new FileInfo(path);
         var tree = FileScanUtil.ScanTree(root);
         var scan = new DiskScan();
         scan.FailedDirs.AddRange(tree.FailedDirectories);
@@ -57,8 +58,15 @@ public static class FolderReconciler
             long size; DateTime mtime;
             try
             {
-                var fi = new FileInfo(fullPath);
-                if (!fi.Exists) continue; // gone between listing and reading
+                var fi = readInfo(fullPath);
+                if (!fi.Exists)
+                {
+                    // The folder listing saw it, but Windows can't confirm it now (gone a moment
+                    // ago, or existence couldn't be determined). Keep its row this pass; a later
+                    // successful listing that no longer shows it is what proves it's gone.
+                    scan.UnknownFiles.Add(relPath);
+                    continue;
+                }
                 size = fi.Length;
                 mtime = fi.LastWriteTimeUtc;
             }
@@ -297,7 +305,8 @@ public static class FolderReconciler
 
     /// <summary>
     /// Pairs rows whose file vanished with new files that are the same file moved: same size
-    /// and same title (ignoring case). Unambiguous one-to-one pairs are taken first; then the
+    /// and same file name (ignoring case). The name comes from the stored path, never the display
+    /// title, which may carry a "(2)" from an earlier clash. Unambiguous one-to-one pairs are taken first; then the
     /// folder moves they reveal (old folder → new folder) settle ambiguous groups, which is what
     /// a whole-folder rename containing look-alike files needs. Anything still ambiguous is left
     /// as delete + add rather than guessed.
@@ -305,10 +314,10 @@ public static class FolderReconciler
     private static List<(TFile Row, DiskFile Disk)> MatchMoves<TFile>(List<TFile> vanished, List<DiskFile> newOnDisk)
         where TFile : class, IFileNode
     {
-        static string Key(long size, string title) => size + "\u001F" + title;
-        var goneByKey = vanished.GroupBy(f => Key(f.FileSize, f.Title), StringComparer.OrdinalIgnoreCase)
+        static string Key(long size, string storedName) => size + "\u001F" + NameOf(storedName);
+        var goneByKey = vanished.GroupBy(f => Key(f.FileSize, f.StoredFileName), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
-        var newByKey = newOnDisk.GroupBy(d => Key(d.Size, d.Title), StringComparer.OrdinalIgnoreCase)
+        var newByKey = newOnDisk.GroupBy(d => Key(d.Size, d.StoredName), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
 
         var moves = new List<(TFile Row, DiskFile Disk)>();
@@ -326,8 +335,9 @@ public static class FolderReconciler
         {
             var from = DirOf(row.StoredFileName);
             var to = DirOf(d.StoredName);
-            dirMap[from] = dirMap.TryGetValue(from, out var prev) && prev is not null
-                && !string.Equals(prev, to, StringComparison.OrdinalIgnoreCase) ? null : to;
+            if (!dirMap.TryGetValue(from, out var prev)) dirMap[from] = to;
+            else if (prev is not null && !string.Equals(prev, to, StringComparison.OrdinalIgnoreCase))
+                dirMap[from] = null;   // conflicting destinations: stays ambiguous for the whole pass
         }
 
         foreach (var (gone, nw) in ambiguous)
@@ -343,6 +353,12 @@ public static class FolderReconciler
             }
         }
         return moves;
+    }
+
+    private static string NameOf(string storedName)
+    {
+        var i = storedName.LastIndexOf('/');
+        return i < 0 ? storedName : storedName[(i + 1)..];
     }
 
     private static string DirOf(string storedName)

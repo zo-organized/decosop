@@ -119,7 +119,99 @@ public sealed class FolderReconcilerTests : IDisposable
         await AssertSecondPassChangesNothing();
     }
 
+    [Fact]
+    public async Task OfficeDocuments_MoveIntoTitleHeldByDeletedFile_Succeeds()
+    {
+        // Same failure as above, on the table named in the office server's log.
+        Write("A/X.docx", 3);
+        Write("B/X.pdf", 5);
+        Write("A/Y.docx", 7);
+        await SyncDocs();
+        int movingId;
+        await using (var db = NewDb()) movingId = db.OfficeDocuments.Single(f => f.StoredFileName == "A/X.docx").Id;
+
+        Delete("B/X.pdf");
+        Move("A/X.docx", "B/X.docx");
+        Move("A/Y.docx", "C/Y.docx");
+        await SyncDocs();
+
+        await using (var db = NewDb())
+        {
+            var row = db.OfficeDocuments.Single(f => f.Title == "X");
+            Assert.Equal(movingId, row.Id);
+            Assert.Equal("B/X.docx", row.StoredFileName);
+            Assert.Equal(2, db.OfficeDocuments.Count());
+        }
+        var again = await SyncDocs();
+        Assert.False(again.Changed);
+    }
+
+    [Fact]
+    public async Task FolderRename_RowWithSuffixedTitle_KeepsIdAndFavorite()
+    {
+        Write("Checklist.docx", 3);           // root files land in "General"...
+        Write("General/Checklist.docx", 4);   // ...so this one is listed as "Checklist (2)"
+        await Sync();
+        var suffixed = Row("General/Checklist.docx");
+        Assert.Equal("Checklist (2)", suffixed.Title);
+        await Favorite(suffixed.Id);
+
+        Move("General/Checklist.docx", "Lists/Checklist.docx");
+        await Sync();
+
+        var row = Row("Lists/Checklist.docx");
+        Assert.Equal(suffixed.Id, row.Id);
+        Assert.Equal("Checklist", row.Title);   // no clash in its new folder
+        Assert.Equal([suffixed.Id], FavoriteIds());
+        await AssertSecondPassChangesNothing();
+    }
+
+    [Fact]
+    public async Task FolderSplitAcrossDestinations_LookAlikeIsNotGuessed()
+    {
+        Write("A/a1.docx", 11);
+        Write("A/a2.docx", 12);
+        Write("A/a3.docx", 13);
+        Write("A/T.docx", 7);
+        Write("B/u.docx", 14);
+        Write("B/T.docx", 7);     // same name + size as A/T.docx
+        await Sync();
+        var aT = Row("A/T.docx").Id;
+        var bT = Row("B/T.docx").Id;
+
+        // A is split: two files to X, one to Y. B is cleanly renamed to Z.
+        Move("A/a1.docx", "X/a1.docx");
+        Move("A/a2.docx", "Y/a2.docx");
+        Move("A/a3.docx", "X/a3.docx");
+        Move("A/T.docx", "X/T.docx");
+        Move("B/u.docx", "Z/u.docx");
+        Move("B/T.docx", "Z/T.docx");
+        await Sync();
+
+        Assert.Equal(bT, Row("Z/T.docx").Id);       // B -> Z is certain
+        Assert.NotEqual(aT, Row("X/T.docx").Id);    // A's destination is not, so no guess
+        await AssertSecondPassChangesNothing();
+    }
+
     // ---------- only delete what we could actually see ----------
+
+    [Fact]
+    public async Task Scanner_ListedFileWhoseExistenceCantBeConfirmed_IsProtected()
+    {
+        Write("A/One.docx", 3);
+        await Sync();
+        var id = Row("A/One.docx").Id;
+
+        // The listing shows the file, but its metadata says "doesn't exist".
+        var scan = FolderReconciler.ScanDisk(_root, readInfo: p =>
+            p.EndsWith("One.docx", StringComparison.OrdinalIgnoreCase) ? new FileInfo(p + ".unconfirmed") : new FileInfo(p));
+        Assert.Contains("A/One.docx", scan.UnknownFiles);
+        Assert.DoesNotContain(scan.Files, f => f.StoredName == "A/One.docx");
+
+        var r = await Sync(scan);
+        Assert.Equal(0, r.Removed);
+        Assert.Equal(id, Row("A/One.docx").Id);
+    }
 
     [Fact]
     public async Task UnreadableFolder_KeepsItsEntriesAndCategory()
@@ -260,6 +352,13 @@ public sealed class FolderReconcilerTests : IDisposable
         return scan is null
             ? await FolderReconciler.ReconcileAsync<SopCategory, SopFile>(db, _root, nameof(SopCategory), nameof(SopFile))
             : await FolderReconciler.ReconcileAsync<SopCategory, SopFile>(db, scan, _root, nameof(SopCategory), nameof(SopFile));
+    }
+
+    private async Task<FolderReconciler.Result> SyncDocs()
+    {
+        await using var db = NewDb();
+        return await FolderReconciler.ReconcileAsync<DocumentCategory, OfficeDocument>(
+            db, _root, nameof(DocumentCategory), nameof(OfficeDocument));
     }
 
     private async Task Favorite(int fileId)
