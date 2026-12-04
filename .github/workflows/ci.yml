@@ -1,0 +1,54 @@
+name: CI
+
+# Build and test every pull request before it can be merged, at every tier of the
+# feature -> development -> (testing) -> main flow in docs/GIT-PROTOCOL.md.
+# Release builds are separate: release.yml runs on v* tags.
+on:
+  pull_request:
+    branches: [development, testing, main]
+  push:
+    branches: [development, main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    # Windows: the app is a Windows service, and the folder-sync tests create NTFS junctions.
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build
+        run: dotnet build DecoSOP.sln -c Release --nologo
+
+      - name: Test
+        run: dotnet test tests/DecoSOP.Tests/DecoSOP.Tests.csproj -c Release --no-build --nologo
+
+      # Installer scripts run under Windows PowerShell 5.1 on DECO-HOST, which reads a BOM-less
+      # file in the machine's ANSI codepage. A UTF-8 em dash then decodes to bytes PowerShell
+      # treats as quote characters, so a dash inside a string can silently end it early with no
+      # parse error (this broke a production install in OpenDentalAutomation). So every shipped
+      # .ps1 must be pure ASCII, and must parse.
+      - name: Installer scripts are ASCII-only and parse under PowerShell 5.1
+        shell: powershell
+        run: |
+          $bad = 0
+          $files = @(Get-ChildItem installer -Filter *.ps1)
+          foreach ($f in $files) {
+            $bytes = [IO.File]::ReadAllBytes($f.FullName)
+            $hi = @($bytes | Where-Object { $_ -gt 0x7F })
+            if ($hi.Count) { Write-Host "::error file=$($f.FullName)::contains $($hi.Count) non-ASCII byte(s) - PowerShell 5.1 will misread it"; $bad++ }
+            $errs = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errs)
+            if ($errs) { $errs | ForEach-Object { Write-Host "::error file=$($f.FullName),line=$($_.Extent.StartLineNumber)::$($_.Message)" }; $bad++ }
+          }
+          if ($bad) { exit 1 }
+          Write-Host "$($files.Count) installer script(s): ASCII-only, parse OK."

@@ -11,10 +11,10 @@ feature branch  →  development  →  testing  →  main  →  tag vX.Y.Z  → 
 
 Every arrow is a **pull request**. Nobody commits directly to `development`, `testing`, or `main`.
 
-> **DecoSOP today:** there is no `testing` branch yet and no CI on pull requests (only the release
-> workflow runs tests, when a tag is pushed). Until those exist, run the tests yourself before every
-> pull request, and promote `development` → `main` by pull request. When `testing` is created, use
-> the full flow above.
+> **DecoSOP today:** there is no `testing` branch yet, so promote `development` → `main` by pull
+> request. When `testing` is created, use the full flow above. Every pull request into
+> `development`, `testing` or `main` is built and tested automatically by
+> [`ci.yml`](../.github/workflows/ci.yml).
 
 ---
 
@@ -75,8 +75,11 @@ Resolve conflicts on your branch, where it's safe.
 Base `development`, compare your branch:
 `https://github.com/zo-organized/decosop/compare/development...feature/my-feature`
 
-Describe *what* changed and *why* — that description is the permanent record. State which tests you
-ran, since there is no CI on pull requests yet.
+Describe *what* changed and *why* — that description is the permanent record.
+
+**CI runs automatically** ([`ci.yml`](../.github/workflows/ci.yml)): it builds the solution, runs the
+test suite, and checks the installer scripts are ASCII-only and parse under PowerShell 5.1. A red ✗
+means don't merge.
 
 ## Step 5 — Merge the pull request
 
@@ -143,7 +146,7 @@ Used for v2.2.3: `main` held the unreleased Online Binder, but the sync fix had 
 |---|---|
 | Start new work | Branch from freshly pulled `development` |
 | Save and back up work | Commit, push |
-| Get my feature into `development` | Run tests → pull request → Jennifer's OK → merge |
+| Get my feature into `development` | Run tests → pull request → green CI → Jennifer's OK → merge |
 | Ship a release | Pull request into `main` → Jennifer's OK → tag `vX.Y.Z` |
 | Ship one urgent fix alone | Hotfix route above |
 | Install on DECO-HOST | Separate approval; exact service name `DecoSOP` |
@@ -151,6 +154,7 @@ Used for v2.2.3: `main` held the unreleased Online Binder, but the sync fix had 
 ## Things to never do
 
 - Commit directly to `development`, `testing`, or `main`.
+- Merge a pull request with failing CI.
 - Branch new work from `main` or from another feature branch.
 - Merge, tag, or install without Jennifer's explicit word for that step.
 - Force-push to a shared branch.
