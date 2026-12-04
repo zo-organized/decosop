@@ -1,7 +1,7 @@
 <#
   DecoSOP Document Sync setup.
 
-  Run this ON THE DECOSOP SERVER, in an interactive (RDP/console) session — the one-time
+  Run this ON THE DECOSOP SERVER, in an interactive (RDP/console) session - the one-time
   OneDrive/SharePoint sign-in needs a browser. After setup, syncing runs headless as SYSTEM.
 
   It configures either:
@@ -10,7 +10,7 @@
 
   Robust by design: it writes the config + creates the headless scheduled task BEFORE the
   (slow) initial download, so an interrupted first sync still leaves a working, self-healing
-  setup. Safe to re-run — it reuses an existing rclone remote and overwrites its own config/task.
+  setup. Safe to re-run - it reuses an existing rclone remote and overwrites its own config/task.
 #>
 [CmdletBinding()]
 param([string]$AppDir = "C:\DecoSOP")
@@ -85,7 +85,7 @@ if (-not (Test-Path -LiteralPath $rcloneExe)) {
 
 function Get-Remotes { @((& $rcloneExe listremotes --config $rcloneConf 2>$null) | ForEach-Object { $_.TrimEnd(':') } | Where-Object { $_ }) }
 
-# 2) rclone remote — reuse if present, else run the guided config
+# 2) rclone remote - reuse if present, else run the guided config
 $remoteName = $null
 $remotes = Get-Remotes
 if ($remotes.Count -gt 0) {
@@ -145,7 +145,7 @@ $docLocal = if ($docRemote) { Join-Path $syncBase "Docs" } else { "" }
 $osop = if ($sopRemote) { (Read-Host "Web URL for SOPs (for 'Open in Office' links; blank to skip)").Trim() } else { "" }
 $odoc = if ($docRemote) { (Read-Host "Web URL for Documents (blank to skip)").Trim() } else { "" }
 
-# Media exclusion — big videos can't be previewed and massively slow the sync
+# Media exclusion - big videos can't be previewed and massively slow the sync
 Write-Host "`nExclude large video files from the sync? (recommended)" -ForegroundColor Cyan
 Write-Host "Videos can't be previewed in DecoSOP and are often many GB, which slows every sync."
 $excludeArgs = @()
@@ -153,7 +153,7 @@ if ((Read-Host "Exclude videos? [Y/n]").Trim() -notmatch '^(n|N)') {
     $excludeArgs = @("--exclude", "*.{mp4,mov,m4v,avi,mkv,wmv,mpg,mpeg,webm,flv,m2ts,mts,vob}")
 }
 
-# Interval — with guidance
+# Interval - with guidance
 Write-Host "`nSync interval = how often changes are pulled from the cloud. 5-15 min is healthy;" -ForegroundColor Cyan
 Write-Host "very short intervals thrash on large folders (rclone just skips overlapping runs)."
 $iv = (Read-Host "Sync interval in minutes (default 5)").Trim()
@@ -200,7 +200,7 @@ Write-Host "`n==== Setup complete ====" -ForegroundColor Green
 Write-Host "The sync is fully configured. Even if you close this window now, the scheduled task"
 Write-Host "will keep OneDrive and DecoSOP in sync automatically (headless, no login required)."
 
-# 9) initial download now — visible, but safe to interrupt (the task will finish it)
+# 9) initial download now - visible, but safe to interrupt (the task will finish it)
 Write-Host "`nStarting the initial download. The first time can take a while." -ForegroundColor Cyan
 Write-Host "You can safely close this window at any point - the scheduled task finishes it." -ForegroundColor Yellow
 function InitialSync($remote, $local) {
