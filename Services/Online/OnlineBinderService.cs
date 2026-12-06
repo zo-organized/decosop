@@ -71,9 +71,6 @@ public sealed class OnlineBinderService(
     IDbContextFactory<OnlineDbContext> dbFactory,
     SyncNotificationService notify)
 {
-    /// <summary>Older versions kept per page. Enough to undo any realistic run of bad edits.</summary>
-    private const int MaxVersionsPerPage = 50;
-
     // ---------- reading ----------
 
     public async Task<OnlineTree> GetTreeAsync(string module)
@@ -125,7 +122,7 @@ public sealed class OnlineBinderService(
         return await db.PageVersions.AsNoTracking()
             .Where(v => v.PageId == pageId)
             .OrderByDescending(v => v.Version)
-            .Select(v => new OnlinePageVersion { Id = v.Id, PageId = v.PageId, Version = v.Version, Title = v.Title, SavedAt = v.SavedAt })
+            .Select(v => new OnlinePageVersion { Id = v.Id, PageId = v.PageId, Version = v.Version, Title = v.Title, SavedAt = v.SavedAt, SavedBy = v.SavedBy })
             .ToListAsync();
     }
 
@@ -188,26 +185,21 @@ public sealed class OnlineBinderService(
     }
 
     // ---------- pages ----------
+    //
+    // These public writes are for Docs pages (D11). SOP-area pages are changed only through the
+    // Sop module's commands (CreateBinderSop, SaveSopPage, RestoreSopVersion, RetireSop), which
+    // reuse the same page logic below (OnlinePageWrites) inside their own transaction, so a
+    // page save and its official version commit together. Screens reach both through
+    // LibraryPageWriter, which picks the route from the stored page and its SOP record.
 
-    public async Task<OnlinePage> CreatePageAsync(string module, int? sectionId, string title, string html)
+    public async Task<OnlinePage> CreatePageAsync(string module, int? sectionId, string title, string html, string? savedBy = null)
     {
         RequireModule(module);
-        title = ValidateName(title, "Title");
-        var clean = CleanHtml(html);
-
+        RefuseSop(module);
         await using var db = await dbFactory.CreateDbContextAsync();
-        await RequireSectionAsync(db, module, sectionId);
-
-        var maxSort = await db.Pages.Where(p => p.Module == module && p.SectionId == sectionId)
-            .MaxAsync(p => (int?)p.SortOrder) ?? -1;
-        var now = DateTime.UtcNow;
-        var page = new OnlinePage
-        {
-            Module = module, SectionId = sectionId, Title = title, Html = clean,
-            SortOrder = maxSort + 1, Version = 1, CreatedAt = now, UpdatedAt = now
-        };
-        db.Pages.Add(page);
-        await db.SaveChangesAsync();
+        await using var tx = await db.Database.BeginTransactionAsync();
+        var page = await OnlinePageWrites.CreateAsync(db, module, sectionId, title, html, savedBy, DateTime.UtcNow);
+        await tx.CommitAsync();
         await NotifyAsync(module);
         return page;
     }
@@ -219,52 +211,22 @@ public sealed class OnlineBinderService(
     /// The previous content is always kept as a version first.
     /// </summary>
     public async Task<OnlineSaveResult> SavePageAsync(int id, int? sectionId, string title, string html,
-        int expectedVersion, bool overwrite = false)
+        int expectedVersion, bool overwrite = false, string? savedBy = null)
     {
-        title = ValidateName(title, "Title");
-        var clean = CleanHtml(html);
-
         await using var db = await dbFactory.CreateDbContextAsync();
-        var page = await db.Pages.FirstOrDefaultAsync(p => p.Id == id && p.DeletedAt == null);
-        if (page is null) return new OnlineSaveResult(OnlineSaveStatus.NotFound, null);
-        if (page.Version != expectedVersion && !overwrite)
-            return new OnlineSaveResult(OnlineSaveStatus.Conflict, page);
-
-        await RequireSectionAsync(db, page.Module, sectionId);
-
-        var contentChanged = page.Title != title || page.Html != clean;
-        var moved = page.SectionId != sectionId;
-        if (!contentChanged && !moved)
-            return new OnlineSaveResult(OnlineSaveStatus.Saved, page);
-
-        if (contentChanged)
-        {
-            db.PageVersions.Add(new OnlinePageVersion
-            {
-                PageId = page.Id, Version = page.Version, Title = page.Title, Html = page.Html, SavedAt = page.UpdatedAt
-            });
-        }
-
-        if (moved)
-        {
-            page.SortOrder = (await db.Pages.Where(p => p.Module == page.Module && p.SectionId == sectionId)
-                .MaxAsync(p => (int?)p.SortOrder) ?? -1) + 1;
-            page.SectionId = sectionId;
-        }
-
-        page.Title = title;
-        page.Html = clean;
-        page.Version++;
-        page.UpdatedAt = DateTime.UtcNow;
-        await db.SaveChangesAsync();
-
-        await PruneVersionsAsync(db, page.Id);
-        await NotifyAsync(page.Module);
-        return new OnlineSaveResult(OnlineSaveStatus.Saved, page);
+        // BEGIN IMMEDIATE: the version check and the write cannot be split by another save.
+        await using var tx = await db.Database.BeginTransactionAsync();
+        var existing = await db.Pages.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id && p.DeletedAt == null);
+        if (existing is not null) RefuseSop(existing.Module);
+        var (result, _) = await OnlinePageWrites.SaveAsync(db, id, sectionId, title, html, expectedVersion, overwrite, savedBy);
+        if (result.Status != OnlineSaveStatus.Saved) return result;
+        await tx.CommitAsync();
+        await NotifyAsync(result.Current!.Module);
+        return result;
     }
 
     /// <summary>Put an earlier version back. The content being replaced becomes a version itself.</summary>
-    public async Task<OnlineSaveResult> RestoreVersionAsync(int pageId, int versionId)
+    public async Task<OnlineSaveResult> RestoreVersionAsync(int pageId, int versionId, string? savedBy = null)
     {
         OnlinePageVersion? version;
         OnlinePage? page;
@@ -275,18 +237,27 @@ public sealed class OnlineBinderService(
         }
         if (version is null || page is null) return new OnlineSaveResult(OnlineSaveStatus.NotFound, null);
 
-        return await SavePageAsync(pageId, page.SectionId, version.Title, version.Html, page.Version, overwrite: true);
+        return await SavePageAsync(pageId, page.SectionId, version.Title, version.Html, page.Version, overwrite: true, savedBy);
     }
 
     /// <summary>Hide a page. It is kept, with its history, rather than destroyed.</summary>
     public async Task DeletePageAsync(int id)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
-        var page = await db.Pages.FirstOrDefaultAsync(p => p.Id == id && p.DeletedAt == null);
+        var page = await db.Pages.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id && p.DeletedAt == null);
         if (page is null) return;
-        page.DeletedAt = DateTime.UtcNow;
-        await db.SaveChangesAsync();
+        RefuseSop(page.Module);
+        await OnlinePageWrites.DeleteAsync(db, id, DateTime.UtcNow);
         await NotifyAsync(page.Module);
+    }
+
+    /// <summary>Tell every open sidebar, and the search indexer, that this module's pages changed.</summary>
+    public Task NotifyPagesChangedAsync(string module) => NotifyAsync(module);
+
+    private static void RefuseSop(string module)
+    {
+        if (module == OnlineModule.Sop)
+            throw new InvalidOperationException("SOP pages are changed through the SOP workflow, not directly.");
     }
 
     // ---------- helpers ----------
@@ -296,25 +267,12 @@ public sealed class OnlineBinderService(
         if (!OnlineModule.IsValid(module)) throw new ArgumentException($"Unknown module '{module}'.");
     }
 
-    private static string ValidateName(string? name, string field)
+    internal static string ValidateName(string? name, string field)
     {
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException($"{field} is required.");
         name = name.Trim();
         if (name.Length > 200) throw new ArgumentException($"{field} must be 200 characters or fewer.");
         return name;
-    }
-
-    private static string CleanHtml(string? html)
-    {
-        if (html is not null && html.Length > OnlineHtml.MaxHtmlChars)
-            throw new ArgumentException("This page is too large to save. Try using fewer or smaller pasted images.");
-        return OnlineHtml.Sanitize(html);
-    }
-
-    private static async Task RequireSectionAsync(OnlineDbContext db, string module, int? sectionId)
-    {
-        if (sectionId is int sid && !await db.Sections.AnyAsync(s => s.Id == sid && s.Module == module))
-            throw new InvalidOperationException("The chosen folder no longer exists. Pick another location.");
     }
 
     private static async Task EnsureUniqueSectionNameAsync(OnlineDbContext db, string module, int? parentId,
@@ -325,15 +283,6 @@ public sealed class OnlineBinderService(
             .Select(s => s.Name).ToListAsync();
         if (siblings.Contains(name, StringComparer.OrdinalIgnoreCase))
             throw new InvalidOperationException($"A folder named \"{name}\" already exists here.");
-    }
-
-    private static async Task PruneVersionsAsync(OnlineDbContext db, int pageId)
-    {
-        var stale = await db.PageVersions.Where(v => v.PageId == pageId)
-            .OrderByDescending(v => v.Version).Skip(MaxVersionsPerPage)
-            .Select(v => v.Id).ToListAsync();
-        if (stale.Count > 0)
-            await db.PageVersions.Where(v => stale.Contains(v.Id)).ExecuteDeleteAsync();
     }
 
     /// <summary>Tell every open sidebar, and the search indexer, that the binder changed.</summary>

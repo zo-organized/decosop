@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Core.Domain</RootNamespace>
+    <!-- Published as part of the DecoSOP host, never on its own (release.yml publishes from the repo root). -->
+    <IsPublishable>false</IsPublishable>
+  </PropertyGroup>
+
+</Project>

@@ -4,6 +4,7 @@
 @using DecoSOP.Models
 @inject DataCacheService Cache
 @inject OnlineBinderService Online
+@inject DecoSOP.Services.Library.OfficialCopyLookup Sops
 @inject SopFileService SopFileService
 @inject DocumentService DocService
 @inject NavigationManager Nav
@@ -52,6 +53,12 @@
                     + New page
                 </NavLink>
             </div>
+            @if (OnlineModuleKey == OnlineModule.Sop)
+            {
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="/review-imports" Match="NavLinkMatch.Prefix">Review imports</NavLink>
+                </div>
+            }
 
             @if (CurrentOnlineTree is not OnlineTree tree)
             {
@@ -490,7 +497,7 @@
         switch (mode)
         {
             case "osop":
-                onlineSopTree = await Online.GetTreeAsync(OnlineModule.Sop);
+                onlineSopTree = await Sops.WithoutWorkingCopiesAsync(await Online.GetTreeAsync(OnlineModule.Sop));
                 break;
             case "odoc":
                 onlineDocTree = await Online.GetTreeAsync(OnlineModule.Doc);

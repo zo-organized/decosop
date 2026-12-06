@@ -24,6 +24,17 @@ namespace DecoSOP.Services;
 /// successfully. A folder that cannot be read (or a file whose metadata cannot be read)
 /// keeps its rows untouched until a later pass can see it.
 /// </summary>
+/// <summary>
+/// The File capability's removal hook: "should references to these removed files be kept?"
+/// Another module (Sop) answers it; the folder sync knows nothing about why. Throwing means
+/// "can't answer now" — the sync then keeps everything and asks again on a later pass.
+/// </summary>
+public interface IRemovedFileReferencePolicy
+{
+    /// <summary>The subset of <paramref name="removedFileIds"/> whose preferences must be kept.</summary>
+    Task<IReadOnlySet<int>> KeepReferencesAsync(string fileEntityType, IReadOnlyCollection<int> removedFileIds, CancellationToken ct);
+}
+
 public static class FolderReconciler
 {
     public readonly record struct Result(int Added, int Updated, int Removed)
@@ -33,14 +44,14 @@ public static class FolderReconciler
 
     public static async Task<Result> ReconcileAsync<TCat, TFile>(
         AppDbContext db, string root, string catEntityType, string fileEntityType,
-        CancellationToken ct = default, ILogger? logger = null)
+        CancellationToken ct = default, ILogger? logger = null, IRemovedFileReferencePolicy? keepReferences = null)
         where TCat : class, ICategoryNode, new()
         where TFile : class, IFileNode, new()
     {
         if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
             return default;
         var scan = ScanDisk(root, ct);
-        return await ReconcileAsync<TCat, TFile>(db, scan, root, catEntityType, fileEntityType, ct, logger);
+        return await ReconcileAsync<TCat, TFile>(db, scan, root, catEntityType, fileEntityType, ct, logger, keepReferences);
     }
 
     /// <summary>Reads the folder tree (metadata only) into a <see cref="DiskScan"/>.</summary>
@@ -92,7 +103,7 @@ public static class FolderReconciler
 
     internal static async Task<Result> ReconcileAsync<TCat, TFile>(
         AppDbContext db, DiskScan scan, string root, string catEntityType, string fileEntityType,
-        CancellationToken ct = default, ILogger? logger = null)
+        CancellationToken ct = default, ILogger? logger = null, IRemovedFileReferencePolicy? keepReferences = null)
         where TCat : class, ICategoryNode, new()
         where TFile : class, IFileNode, new()
     {
@@ -238,18 +249,51 @@ public static class FolderReconciler
                 finalOf.Add((row, d, catFor[d.StoredName], Claim(catFor[d.StoredName], desired, d.StoredName)));
             var inserts = newOnDisk.Select(d => (Disk: d, CatId: catFor[d.StoredName], Title: Claim(catFor[d.StoredName], d.Title, d.StoredName))).ToList();
 
-            // --- 2. Delete rows whose files are really gone, and their preferences ---
+            // --- 2. Delete rows whose files are really gone, and their preferences — except
+            //     those the removal hook says to keep (e.g. an archived SOP original's Favorites) ---
             phase = "remove deleted files";
             var fileSet = db.Set<TFile>();
             var removedFileIds = vanished.Select(f => f.Id).ToList();
             if (vanished.Count > 0)
             {
                 fileSet.RemoveRange(vanished);
-                var prefs = await db.UserPreferences
-                    .Where(p => p.EntityType == fileEntityType && removedFileIds.Contains(p.EntityId))
-                    .ToListAsync(ct);
-                db.UserPreferences.RemoveRange(prefs);
                 await db.SaveChangesAsync(ct);
+            }
+            var prefCandidates = removedFileIds.ToHashSet();
+            if (keepReferences is not null)
+            {
+                // Preferences an earlier pass kept because the hook could not answer (or said
+                // keep) are asked about again, so a temporary failure is never final.
+                var liveIds = files.Select(f => f.Id).ToHashSet();
+                var prefIds = await db.UserPreferences.Where(p => p.EntityType == fileEntityType)
+                    .Select(p => p.EntityId).Distinct().ToListAsync(ct);
+                prefCandidates.UnionWith(prefIds.Where(id => !liveIds.Contains(id)));
+            }
+            if (prefCandidates.Count > 0)
+            {
+                IReadOnlySet<int> keep = new HashSet<int>();
+                if (keepReferences is not null)
+                {
+                    try { keep = await keepReferences.KeepReferencesAsync(fileEntityType, prefCandidates, ct); }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        // Fail safe: a failed lookup is never permission to erase a Favorite.
+                        logger?.LogWarning(ex, "Folder sync: could not ask whether removed files' favorites should be kept; keeping all {Count} this pass", prefCandidates.Count);
+                        keep = prefCandidates;
+                    }
+                }
+                var drop = prefCandidates.Where(id => !keep.Contains(id)).ToList();
+                if (drop.Count > 0)
+                {
+                    var prefs = await db.UserPreferences
+                        .Where(p => p.EntityType == fileEntityType && drop.Contains(p.EntityId))
+                        .ToListAsync(ct);
+                    if (prefs.Count > 0)
+                    {
+                        db.UserPreferences.RemoveRange(prefs);
+                        await db.SaveChangesAsync(ct);
+                    }
+                }
             }
 
             // --- 3. Park movers on unique placeholder titles so swaps and chains can't collide ---

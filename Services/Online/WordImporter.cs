@@ -5,7 +5,9 @@ using System.Xml.Linq;
 using AngleSharp.Html.Parser;
 using DecoSOP.Data;
 using DecoSOP.Models;
+using DecoSOP.Services.Library;
 using Microsoft.EntityFrameworkCore;
+using Sop.Application.Commands.ImportWordSop;
 
 namespace DecoSOP.Services.Online;
 
@@ -43,12 +45,23 @@ public static class WordImportRules
 /// <summary>
 /// One-off migration of Word protocols into the ONLINE binder, run from the command line:
 ///
-///   DecoSOP.exe import-online "&lt;folder&gt;" [--module sop|doc] [--db &lt;path&gt;] [--dry-run]
+///   DecoSOP.exe import-online "&lt;folder&gt;" [--module sop|doc] [--db &lt;path&gt;]
+///       [--catalog-db &lt;path&gt;] [--sop-root &lt;path&gt;] [--dry-run]
 ///
 /// The folder structure is recreated as binder folders, each Word file becomes a page titled with
 /// its file name, and the content is converted to the binder's house style. Re-running is safe:
 /// a page whose title already exists in its folder is left alone, so an interrupted import can
 /// simply be started again.
+///
+/// The database is first upgraded exactly as the app upgrades it at start-up
+/// (<see cref="BinderDatabase.UpgradeAsync"/>), so an existing Binder gets the new tables and columns.
+///
+/// SOP imports (the default) also create an Imported SOP record for each page, in the same
+/// transaction as the page (spec §6.1): the Word file's path under the SOP root (--sop-root,
+/// default the import folder), its catalog ID looked up by that path in the file catalog
+/// (--catalog-db, default decosop.db beside the Binder database), and the SHA-256 of the exact
+/// bytes that were converted. A file not found in the catalog is still imported, and is shown as
+/// an exception in Review imports until it can be matched.
 /// </summary>
 public static class WordImporter
 {
@@ -59,7 +72,7 @@ public static class WordImporter
         var folder = args.Skip(1).FirstOrDefault(a => !a.StartsWith("--"));
         if (folder is null || !Directory.Exists(folder))
         {
-            Console.Error.WriteLine("Usage: DecoSOP.exe import-online \"<folder>\" [--module sop|doc] [--db <path>] [--dry-run]");
+            Console.Error.WriteLine("Usage: DecoSOP.exe import-online \"<folder>\" [--module sop|doc] [--db <path>] [--catalog-db <path>] [--sop-root <path>] [--dry-run]");
             return 1;
         }
 
@@ -81,11 +94,24 @@ public static class WordImporter
             return 0;
         }
 
-        var options = new DbContextOptionsBuilder<OnlineDbContext>().UseSqlite($"Data Source={dbPath}").Options;
+        // Same upgrade as the app's start-up: new tables, added columns, Sop tables.
+        await BinderDatabase.UpgradeAsync(dbPath);
+        var options = new DbContextOptionsBuilder<OnlineDbContext>().UseSqlite(BinderDatabase.ConnectionString(dbPath)).Options;
         await using var db = new OnlineDbContext(options);
-        await db.Database.EnsureCreatedAsync();
-        await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
         Console.WriteLine($"Importing into {dbPath} (module: {module})");
+
+        var isSop = module == OnlineModule.Sop;
+        var sopRoot = Path.GetFullPath(Option(args, "--sop-root") ?? folder);
+        var catalogPath = Option(args, "--catalog-db")
+                          ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(dbPath))!, "decosop.db");
+        var catalog = isSop ? await LoadCatalogAsync(catalogPath) : new Dictionary<string, int>();
+        if (isSop)
+            Console.WriteLine(catalog.Count > 0
+                ? $"File catalog: {catalog.Count} SOP file(s) in {catalogPath}; paths are relative to {sopRoot}"
+                : $"File catalog: none found at {catalogPath}. Pages are imported, but each is an exception in Review imports until matched.");
+        var importSop = new ImportWordSopCommandHandler(
+            Sop.Infrastructure.DependencyInjection.CreateUnitOfWork(BinderDatabase.ConnectionString(dbPath), new BinderSopPageStoreFactory()),
+            TimeProvider.System);
 
         var sections = new SectionResolver(db, module);
         await sections.LoadAsync();
@@ -112,9 +138,14 @@ public static class WordImporter
                     continue;
                 }
 
+                // Read the file once: the hash recorded is of exactly the bytes that are converted,
+                // even if someone saves the Word file while the import runs.
+                var bytes = await File.ReadAllBytesAsync(c.FullPath);
+                var sourceHash = SourceHash.Of(bytes);
+                var snapshot = docConverter.Snapshot(bytes, Path.GetExtension(c.FullPath));
                 var docxPath = Path.GetExtension(c.FullPath).Equals(".doc", StringComparison.OrdinalIgnoreCase)
-                    ? docConverter.ToDocx(c.FullPath)
-                    : c.FullPath;
+                    ? docConverter.ToDocx(snapshot)
+                    : snapshot;
 
                 var (docx, colorStyleMap) = WordColors.Tag(docxPath);
                 Mammoth.IResult<string> converted;
@@ -124,23 +155,38 @@ public static class WordImporter
                     if (colorStyleMap.Length > 0) converter = converter.AddStyleMap(colorStyleMap);
                     converted = converter.ConvertToHtml(docx);
                 }
+                foreach (var temp in new[] { snapshot, docxPath }.Distinct())
+                    try { File.Delete(temp); } catch (IOException) { }   // the rest go with the temp folder
                 var html = OnlineHtml.Sanitize(ApplyHouseStyle(converted.Value, c.Title));
                 if (html.Length > OnlineHtml.MaxHtmlChars)
                     throw new InvalidOperationException("Converted page is larger than the binder allows");
 
                 var modified = File.GetLastWriteTimeUtc(c.FullPath);
-                var sort = await db.Pages.Where(p => p.Module == module && p.SectionId == sectionId)
-                    .MaxAsync(p => (int?)p.SortOrder) ?? -1;
-                db.Pages.Add(new OnlinePage
+                var notes = converted.Warnings.Count == 0 ? "" : $"{converted.Warnings.Count} formatting note(s): {string.Join("; ", converted.Warnings.Take(3))}";
+                if (isSop)
                 {
-                    Module = module, SectionId = sectionId, Title = c.Title, Html = html,
-                    SortOrder = sort + 1, Version = 1, CreatedAt = modified, UpdatedAt = modified
-                });
-                await db.SaveChangesAsync();
+                    // Page and SOP record in one transaction: a failure leaves neither behind,
+                    // so the title-skip rule above can never strand a page without its record.
+                    var relPath = Path.GetRelativePath(sopRoot, Path.GetFullPath(c.FullPath)).Replace('\\', '/');
+                    int? catalogId = catalog.TryGetValue(relPath, out var id) ? id : null;
+                    await importSop.HandleAsync(new ImportWordSopCommand(sectionId, c.Title, html, modified,
+                        relPath, catalogId, sourceHash, bytes.LongLength, modified));
+                    if (catalogId is null) notes = ("not in the file catalog; " + notes).TrimEnd(' ', ';');
+                }
+                else
+                {
+                    var sort = await db.Pages.Where(p => p.Module == module && p.SectionId == sectionId)
+                        .MaxAsync(p => (int?)p.SortOrder) ?? -1;
+                    db.Pages.Add(new OnlinePage
+                    {
+                        Module = module, SectionId = sectionId, Title = c.Title, Html = html,
+                        SortOrder = sort + 1, Version = 1, CreatedAt = modified, UpdatedAt = modified, SavedBy = "Word import"
+                    });
+                    await db.SaveChangesAsync();
+                }
 
                 imported++;
-                report.Append(Csv("imported", c.FullPath,
-                    converted.Warnings.Count == 0 ? "" : $"{converted.Warnings.Count} formatting note(s): {string.Join("; ", converted.Warnings.Take(3))}"));
+                report.Append(Csv("imported", c.FullPath, notes));
             }
             catch (Exception ex)
             {
@@ -156,6 +202,19 @@ public static class WordImporter
         await File.WriteAllTextAsync(reportPath, report.ToString(), Encoding.UTF8);
         Console.WriteLine($"Done: imported {imported}, skipped {skipped}, failed {failed}. Report: {reportPath}");
         return failed > 0 ? 2 : 0;
+    }
+
+    /// <summary>The SOP file catalog as relative path → catalog ID (empty if there is no catalog).</summary>
+    private static async Task<Dictionary<string, int>> LoadCatalogAsync(string catalogPath)
+    {
+        var map = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (!File.Exists(catalogPath)) return map;
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite($"Data Source={catalogPath};Mode=ReadOnly").Options;
+        await using var catalog = new AppDbContext(options);
+        foreach (var f in await catalog.SopFiles.AsNoTracking().Select(f => new { f.Id, f.StoredFileName }).ToListAsync())
+            map[f.StoredFileName] = f.Id;
+        return map;
     }
 
     /// <summary>Walk the folder, pruning excluded folders rather than visiting and discarding them.</summary>
@@ -363,6 +422,15 @@ internal sealed class LegacyDocConverter : IDisposable
     private readonly string _tempDir = Path.Combine(Path.GetTempPath(), $"decosop-import-{Guid.NewGuid():N}");
     private dynamic? _word;
     private int _counter;
+
+    /// <summary>Writes the bytes read from an original to a private temporary file, for conversion.</summary>
+    public string Snapshot(byte[] bytes, string extension)
+    {
+        Directory.CreateDirectory(_tempDir);
+        var path = Path.Combine(_tempDir, $"src-{++_counter}{extension}");
+        File.WriteAllBytes(path, bytes);
+        return path;
+    }
 
     public string ToDocx(string docPath)
     {

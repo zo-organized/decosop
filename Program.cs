@@ -6,6 +6,7 @@ using DecoSOP.Services.Extraction;
 using DecoSOP.Services.Online;
 using DecoSOP.Services.Search;
 using Microsoft.EntityFrameworkCore;
+using Sop.Infrastructure;
 
 // Each module's local-uploads fallback folder (used when no SyncRoot is configured).
 SopFileService.FallbackDirName = "sop-uploads";
@@ -91,6 +92,18 @@ builder.Services.AddDbContextFactory<OnlineDbContext>(options =>
     options.UseSqlite($"Data Source={onlineDbPath}").AddInterceptors(sqlitePragmas));
 builder.Services.AddSingleton<OnlineBinderService>();
 
+// SOP module (DecoLibrary pilot): its tables live in the Binder database so a page save and its
+// official version commit together. The host supplies the ports the module asks for.
+builder.Services.AddSopModule(DecoSOP.Data.BinderDatabase.ConnectionString(onlineDbPath));
+builder.Services.AddSingleton<Sop.Infrastructure.Persistence.ISopPageStoreFactory, DecoSOP.Services.Library.BinderSopPageStoreFactory>();
+builder.Services.AddSingleton<Sop.Application.Abstractions.ISopPageDirectory, DecoSOP.Services.Library.BinderSopPageDirectory>();
+builder.Services.AddSingleton<Sop.Application.Abstractions.ISopNotifier, DecoSOP.Services.Library.SopNotifier>();
+builder.Services.AddScoped<Sop.Application.Abstractions.ISourceFileCatalog, DecoSOP.Services.Library.CatalogSourceFiles>();
+builder.Services.AddScoped<IRemovedFileReferencePolicy, DecoSOP.Services.Library.SopFileReferencePolicy>();
+builder.Services.AddScoped<DecoSOP.Services.Library.CurrentProfile>();
+builder.Services.AddScoped<DecoSOP.Services.Library.LibraryPageWriter>();
+builder.Services.AddScoped<DecoSOP.Services.Library.OfficialCopyLookup>();
+
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ClientIdentityService>();
 builder.Services.AddScoped<UserPreferenceService>();
@@ -152,11 +165,9 @@ using (var scope = app.Services.CreateScope())
     DocumentService.GetUploadDirectory();
     SopFileService.GetUploadDirectory();
 
-    // Same treatment for the ONLINE binder's database.
-    await using var onlineDb = await scope.ServiceProvider
-        .GetRequiredService<IDbContextFactory<OnlineDbContext>>().CreateDbContextAsync();
-    await SchemaUpgrader.EnsureTablesAsync(onlineDb);
-    await onlineDb.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
+    // The ONLINE binder's database: new tables, the columns added since it first shipped, and
+    // the Sop module's tables. The importer runs the same upgrade.
+    await BinderDatabase.UpgradeAsync(onlineDbPath);
 }
 
 app.UseResponseCompression();

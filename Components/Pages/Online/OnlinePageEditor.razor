@@ -5,7 +5,10 @@
 @using System.Text
 @using DecoSOP.Models
 @using DecoSOP.Services.Online
+@using DecoSOP.Services.Library
 @inject OnlineBinderService Online
+@inject LibraryPageWriter Writer
+@inject OfficialCopyLookup Sops
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @implements IAsyncDisposable
@@ -18,7 +21,7 @@
     @* One row: heading | Title | Save in | buttons — so the page itself gets the screen. *@
     <div class="online-editor-bar">
         <h1 class="online-editor-heading"><span class="online-badge">ONLINE</span> @(IsNew ? "New page" : "Edit page")</h1>
-        @if (!notFound)
+        @if (!notFound && blocked is null)
         {
             <label class="online-editor-field online-editor-title">
                 <span>Title</span>
@@ -55,6 +58,23 @@
             <p class="text-muted small"><a href="@Base">Back to @HomeTitle</a></p>
         </div>
     }
+    else if (blocked is not null)
+    {
+        <div class="empty-state">
+            <p class="empty-state-title">This page can't be edited here</p>
+            <p class="text-muted small">@blocked</p>
+            <p class="small">
+                @if (blockedForReview)
+                {
+                    <a href="/review-imports">Go to Review imports</a>
+                }
+                else
+                {
+                    <a href="@Base/page/@Id">Back to the page</a>
+                }
+            </p>
+        </div>
+    }
     else
     {
         @if (error is not null)
@@ -89,6 +109,9 @@
     [Parameter] public int? Id { get; set; }
     [SupplyParameterFromQuery(Name = "section")] public int? SectionParam { get; set; }
 
+    /// <summary>Set when opened from Review imports: the only place a flagged working copy is edited (spec §6.1).</summary>
+    [SupplyParameterFromQuery(Name = "review")] public bool FromReview { get; set; }
+
     private const string HostId = "online-editor";
 
     private OnlineTree? tree;
@@ -96,7 +119,8 @@
     private string location = string.Empty;   // section id as text; "" = top level
     private string initialHtml = string.Empty;
     private int version;
-    private bool loaded, ready, saving, notFound, leaving;
+    private bool loaded, ready, saving, notFound, leaving, blockedForReview;
+    private string? blocked;   // why this page can't be edited here (SOP rules), or null
     private bool editorStarted;
     private string? error;
     private OnlinePage? conflict;
@@ -125,6 +149,11 @@
                 notFound = true;
                 return;
             }
+            if (await BlockedReasonAsync(page) is { } reason)
+            {
+                blocked = reason;
+                return;
+            }
             title = page.Title;
             initialHtml = page.Html;
             version = page.Version;
@@ -133,9 +162,33 @@
         loaded = true;
     }
 
+    /// <summary>
+    /// The SOP rules for opening the editor, decided from the stored page and its SOP record. The
+    /// Sop commands enforce the same rules on save; this only spares people from editing in vain.
+    /// </summary>
+    private async Task<string?> BlockedReasonAsync(OnlinePage page)
+    {
+        var sop = await Sops.SopForPageAsync(page.Id);
+        if (sop is null)
+            return page.Module == OnlineModule.Sop ? Sop.Application.SopMessages.PrePilot : null;
+        switch (sop.State)
+        {
+            case Sop.Domain.SopState.Imported:
+                blockedForReview = true;
+                return FromReview ? Sop.Application.SopMessages.NotFlagged : Sop.Application.SopMessages.WaitingForReview;
+            case Sop.Domain.SopState.Flagged when !FromReview:
+                blockedForReview = true;
+                return Sop.Application.SopMessages.WaitingForReview;
+            case Sop.Domain.SopState.Retired:
+                return Sop.Application.SopMessages.Retired;
+            default:
+                return null;
+        }
+    }
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!loaded || editorStarted) return;
+        if (!loaded || editorStarted || blocked is not null) return;
         editorStarted = true;
         try
         {
@@ -178,11 +231,11 @@
             int pageId;
             if (IsNew)
             {
-                pageId = (await Online.CreatePageAsync(Module, SelectedSection, title, html)).Id;
+                pageId = (await Writer.CreateAsync(Module, SelectedSection, title, html)).Id;
             }
             else
             {
-                var result = await Online.SavePageAsync(Id!.Value, SelectedSection, title, html, version, overwrite);
+                var result = await Writer.SaveAsync(Id!.Value, SelectedSection, title, html, version, overwrite);
                 switch (result.Status)
                 {
                     case OnlineSaveStatus.Conflict:
@@ -197,7 +250,7 @@
 
             await JS.InvokeVoidAsync("onlineEditor.markClean", HostId);
             leaving = true;
-            Nav.NavigateTo($"{Base}/page/{pageId}");
+            Nav.NavigateTo(FromReview ? $"{Base}/page/{pageId}?review=true" : $"{Base}/page/{pageId}");
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
@@ -214,7 +267,7 @@
         if (IsNew)
             Nav.NavigateTo(SelectedSection is int sid ? $"{Base}/section/{sid}" : Base);
         else
-            Nav.NavigateTo($"{Base}/page/{Id}");
+            Nav.NavigateTo(FromReview ? $"{Base}/page/{Id}?review=true" : $"{Base}/page/{Id}");
     }
 
     /// <summary>Ask before leaving the editor with unsaved changes.</summary>

@@ -392,6 +392,27 @@ so the existing positive LOCAL rowids, and therefore existing indexes, stay vali
 rebuild. The indexer reads ONLINE pages straight from the database, fingerprinting on
 `(UpdatedAt, Version)` instead of `(mtime, size)`.
 
+## Sop module (DecoLibrary)
+
+The official-SOP workflow from `docs/specs/decolibrary-pilot-spec.md`, in ZO style under
+`_Core/` and `_Modules/Sop/` (Domain, Application, Infrastructure). Handlers are plain
+`ICommandHandler`/`IQueryHandler` (no MediatR). The module knows pages and catalog files only by
+ID, through ports in `Sop.Application/Abstractions` that the host implements in
+`Services/Library/`.
+
+| Piece | Role |
+|---|---|
+| `SopRecord` | One per SOP: the page it lives on, origin (Word import or Binder-only), state (`Imported`, `Flagged`, `Official`, `Retired`), the Word original (relative path, catalog ID, SHA-256 of the exact bytes converted) and any source exception. |
+| `OfficialVersion` | Every official content change (`Created`, `Accepted`, `Edited`, `Restored`). Immutable (SQLite triggers refuse UPDATE/DELETE) and never pruned, unlike the 50 page versions. |
+| Tables | `SopRecords` and `SopOfficialVersions` live in **`decosop-online.db`**, so a page save and its official version commit in one transaction (`SopUnitOfWork`: one connection, `BEGIN IMMEDIATE`, both contexts share it). |
+| `Data/BinderDatabase.UpgradeAsync` | Startup and the importer: adds missing tables, then added columns (`Pages.SavedBy`, `PageVersions.SavedBy`) by explicit `ALTER TABLE`, then the Sop schema. `EnsureCreated` never adds columns to an existing file. |
+| `LibraryPageWriter` | The one way screens change Binder pages. It routes by the stored page and its SopRecord (never the URL): SOP pages go through the Sop handlers, Docs pages through `OnlineBinderService`, which now refuses SOP pages. |
+| Acceptance | Hashes the Word original before taking the write lock, then rechecks state and hash inside the transaction. A changed, missing, unreadable or uncatalogued original keeps the SOP unofficial with its reason on `/review-imports`. |
+| `OfficialCopyLookup` | An official SOP is one item whether listed as its page or its Word file: lists, search and the file viewer send readers to the page; working copies stay hidden outside Review imports. |
+
+Pages in the SOP area with no SopRecord are pre-pilot: readable, labelled "not an official SOP",
+not editable; they can only be retired.
+
 ## UI (Blazor Server)
 
 ### Routing

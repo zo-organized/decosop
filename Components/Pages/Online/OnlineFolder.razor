@@ -6,6 +6,7 @@
 @using DecoSOP.Services
 @using DecoSOP.Services.Online
 @inject OnlineBinderService Online
+@inject DecoSOP.Services.Library.OfficialCopyLookup Sops
 @inject NavigationManager Nav
 @inject ContextMenuState MenuState
 @inject IJSRuntime JS
@@ -161,7 +162,7 @@ else
 
     private async Task LoadAsync()
     {
-        tree = await Online.GetTreeAsync(Module);
+        tree = await Sops.WithoutWorkingCopiesAsync(await Online.GetTreeAsync(Module));
         section = Id is int id ? tree.FindSection(id) : null;
     }
 
