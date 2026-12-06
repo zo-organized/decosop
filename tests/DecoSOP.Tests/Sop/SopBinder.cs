@@ -21,7 +21,6 @@ using Sop.Application.Commands.SaveSopPage;
 using Sop.Application.Queries;
 using Sop.Application.Queries.GetOfficialCopies;
 using Sop.Application.Queries.GetSopsForPages;
-using Sop.Application.Queries.KeepRemovedSourceReferences;
 using SopDi = Sop.Infrastructure.DependencyInjection;
 
 namespace DecoSOP.Tests.Sop;
@@ -68,8 +67,8 @@ internal sealed class SopBinder : IDisposable
     public ImportWordSopCommandHandler Import => new(Uow, TimeProvider.System);
     public AcceptImportedSopCommandHandler Accept => new(Uow, Reader, Catalog, Notify, TimeProvider.System);
     public GetSopsForPagesQueryHandler SopsForPages => new(Reader);
+    public global::Sop.Application.Queries.GetReviewImports.GetReviewImportsQueryHandler ReviewImports => new(Reader);
     public OfficialCopyLookup Lookup => new(new GetOfficialCopiesQueryHandler(Reader), SopsForPages);
-    public SopFileReferencePolicy KeepPolicy => new(new KeepRemovedSourceReferencesQueryHandler(Reader));
     public OnlineBinderService Binder => new(Online, new SyncNotificationService());
 
     public ClientIdentityService Identity(int? userId = null)
@@ -140,11 +139,10 @@ internal sealed class SopBinder : IDisposable
     }
 
     /// <summary>Runs the real folder sync over <see cref="Root"/>.</summary>
-    public async Task<FolderReconciler.Result> SyncAsync(IRemovedFileReferencePolicy? policy)
+    public async Task<FolderReconciler.Result> SyncAsync()
     {
         await using var db = CatalogDb.CreateDbContext();
-        return await FolderReconciler.ReconcileAsync<SopCategory, SopFile>(db, Root, nameof(SopCategory), nameof(SopFile),
-            keepReferences: policy);
+        return await FolderReconciler.ReconcileAsync<SopCategory, SopFile>(db, Root, nameof(SopCategory), nameof(SopFile));
     }
 
     public async Task<SopFile> CatalogFileAsync(string relPath)

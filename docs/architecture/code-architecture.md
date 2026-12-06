@@ -408,7 +408,8 @@ ID, through ports in `Sop.Application/Abstractions` that the host implements in
 | `Data/BinderDatabase.UpgradeAsync` | Startup and the importer: adds missing tables, then added columns (`Pages.SavedBy`, `PageVersions.SavedBy`) by explicit `ALTER TABLE`, then the Sop schema. `EnsureCreated` never adds columns to an existing file. |
 | `LibraryPageWriter` | The one way screens change Binder pages. It routes by the stored page and its SopRecord (never the URL): SOP pages go through the Sop handlers, Docs pages through `OnlineBinderService`, which now refuses SOP pages. |
 | Acceptance | Hashes the Word original before taking the write lock, then rechecks state and hash inside the transaction. A changed, missing, unreadable or uncatalogued original keeps the SOP unofficial with its reason on `/review-imports`. |
-| `OfficialCopyLookup` | An official SOP is one item whether listed as its page or its Word file: lists, search and the file viewer send readers to the page; working copies stay hidden outside Review imports. |
+| `OfficialCopyLookup` | While an Official SOP's Word file is in the catalog, opening it (file viewer, search, a list entry) leads to the page. Working copies stay hidden outside Review imports. Legacy Favorites are not carried over after archiving (spec D14). |
+| Importer | Matches SOPs by source path, never title. A source that already has a record is never re-imported or overwritten; a changed one is flagged in Review imports (Imported) or recorded while the page stays official (Official). |
 
 Pages in the SOP area with no SopRecord are pre-pilot: readable, labelled "not an official SOP",
 not editable; they can only be retired.

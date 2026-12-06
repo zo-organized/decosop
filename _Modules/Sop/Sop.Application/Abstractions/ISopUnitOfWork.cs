@@ -26,6 +26,9 @@ public interface ISopRepository
     Task<SopRecord?> GetByIdAsync(int sopId, CancellationToken ct = default);
     Task<SopRecord?> GetByPageIdAsync(int pageId, CancellationToken ct = default);
 
+    /// <summary>The SOP imported from this Word file (path under the SOP root, case-insensitive).</summary>
+    Task<SopRecord?> GetBySourcePathAsync(string sourceRelativePath, CancellationToken ct = default);
+
     /// <summary>Adds the record and assigns its ID.</summary>
     Task AddAsync(SopRecord sop, CancellationToken ct = default);
 
@@ -44,6 +47,7 @@ public interface ISopReader
 {
     Task<SopRecord?> GetByIdAsync(int sopId, CancellationToken ct = default);
     Task<SopRecord?> GetByPageIdAsync(int pageId, CancellationToken ct = default);
+    Task<SopRecord?> GetBySourcePathAsync(string sourceRelativePath, CancellationToken ct = default);
     Task<IReadOnlyList<SopRecord>> GetByPageIdsAsync(IReadOnlyCollection<int> pageIds, CancellationToken ct = default);
     Task<IReadOnlyList<SopRecord>> GetBySourceCatalogIdsAsync(IReadOnlyCollection<int> catalogIds, CancellationToken ct = default);
     Task<IReadOnlyList<SopRecord>> GetByStatesAsync(IReadOnlyCollection<SopState> states, CancellationToken ct = default);

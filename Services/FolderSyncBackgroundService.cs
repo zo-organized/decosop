@@ -113,15 +113,14 @@ public class FolderSyncBackgroundService : BackgroundService
 
     private Task RunSopAsync(CancellationToken ct) =>
         RunAsync(_sopGate, _opts.Sop.Root, SyncScope.Sop, ct,
-            (db, sp, root, c) => FolderReconciler.ReconcileAsync<SopCategory, SopFile>(db, root, nameof(SopCategory), nameof(SopFile), c, _logger,
-                sp.GetService<IRemovedFileReferencePolicy>()));
+            (db, root, c) => FolderReconciler.ReconcileAsync<SopCategory, SopFile>(db, root, nameof(SopCategory), nameof(SopFile), c, _logger));
 
     private Task RunDocAsync(CancellationToken ct) =>
         RunAsync(_docGate, _opts.Doc.Root, SyncScope.Doc, ct,
-            (db, _, root, c) => FolderReconciler.ReconcileAsync<DocumentCategory, OfficeDocument>(db, root, nameof(DocumentCategory), nameof(OfficeDocument), c, _logger));
+            (db, root, c) => FolderReconciler.ReconcileAsync<DocumentCategory, OfficeDocument>(db, root, nameof(DocumentCategory), nameof(OfficeDocument), c, _logger));
 
     private async Task RunAsync(SemaphoreSlim gate, string? root, SyncScope scope, CancellationToken ct,
-        Func<AppDbContext, IServiceProvider, string, CancellationToken, Task<FolderReconciler.Result>> reconcile)
+        Func<AppDbContext, string, CancellationToken, Task<FolderReconciler.Result>> reconcile)
     {
         if (!HasRoot(root)) return;
         await gate.WaitAsync(ct);   // serialize runs per module (single SQLite writer)
@@ -129,7 +128,7 @@ public class FolderSyncBackgroundService : BackgroundService
         {
             using var scopeSvc = _scopeFactory.CreateScope();
             var db = scopeSvc.ServiceProvider.GetRequiredService<AppDbContext>();
-            var result = await reconcile(db, scopeSvc.ServiceProvider, root!, ct);
+            var result = await reconcile(db, root!, ct);
             if (scope == SyncScope.Sop) LastSopResult = result; else LastDocResult = result;
             LastSyncUtc = DateTime.UtcNow;
             if (result.Changed)

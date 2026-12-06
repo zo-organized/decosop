@@ -249,7 +249,7 @@ public sealed class SopBinderTests : IDisposable
         Directory.CreateDirectory(Path.Combine(_b.Root, "Dept"));
         string Full(string name) => Path.Combine(_b.Root, "Dept", name);
         foreach (var name in new[] { "Touched.docx", "Edited.docx", "Gone.docx" }) await File.WriteAllBytesAsync(Full(name), bytes);
-        await _b.SyncAsync(null);
+        await _b.SyncAsync();
         var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
 
         async Task<SopResult> AcceptAsync(string name)
@@ -279,7 +279,7 @@ public sealed class SopBinderTests : IDisposable
     {
         var path = Path.Combine(_b.Root, "Locked.docx");
         await File.WriteAllBytesAsync(path, SopBinder.Docx("x"));
-        await _b.SyncAsync(null);
+        await _b.SyncAsync();
         var file = await _b.CatalogFileAsync("Locked.docx");
         var imported = await _b.ImportAsync("Locked", catalogId: file.Id);
 
@@ -307,12 +307,12 @@ public sealed class SopBinderTests : IDisposable
         }
 
         await File.WriteAllBytesAsync(Path.Combine(_b.Root, "A.docx"), SopBinder.Docx("a"));
-        await _b.SyncAsync(null);
+        await _b.SyncAsync();
         var first = (await _b.CatalogFileAsync("A.docx")).Id;
         File.Delete(Path.Combine(_b.Root, "A.docx"));
-        await _b.SyncAsync(null);
+        await _b.SyncAsync();
         await File.WriteAllBytesAsync(Path.Combine(_b.Root, "A.docx"), SopBinder.Docx("unrelated"));
-        await _b.SyncAsync(null);
+        await _b.SyncAsync();
         Assert.True((await _b.CatalogFileAsync("A.docx")).Id > first);
     }
 }

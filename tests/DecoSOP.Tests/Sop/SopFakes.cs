@@ -62,6 +62,8 @@ internal sealed class FakeSopWorld : ISopUnitOfWork, ISopReader, ISopPageDirecto
 
     Task<SopRecord?> ISopReader.GetByIdAsync(int sopId, CancellationToken ct) => Task.FromResult(Sops.GetValueOrDefault(sopId));
     Task<SopRecord?> ISopReader.GetByPageIdAsync(int pageId, CancellationToken ct) => Task.FromResult(Sops.Values.FirstOrDefault(s => s.PageId == pageId));
+    Task<SopRecord?> ISopReader.GetBySourcePathAsync(string path, CancellationToken ct)
+        => Task.FromResult(Sops.Values.FirstOrDefault(s => string.Equals(s.SourceRelativePath, path, StringComparison.OrdinalIgnoreCase)));
     public Task<IReadOnlyList<SopRecord>> GetByPageIdsAsync(IReadOnlyCollection<int> pageIds, CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<SopRecord>>(Sops.Values.Where(s => pageIds.Contains(s.PageId)).ToList());
     public Task<IReadOnlyList<SopRecord>> GetBySourceCatalogIdsAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default)
@@ -155,6 +157,8 @@ internal sealed class FakeSopWorld : ISopUnitOfWork, ISopReader, ISopPageDirecto
         // records
         public Task<SopRecord?> GetByIdAsync(int sopId, CancellationToken ct = default) => Task.FromResult(_w.Sops.GetValueOrDefault(sopId));
         public Task<SopRecord?> GetByPageIdAsync(int pageId, CancellationToken ct = default) => Task.FromResult(_w.Sops.Values.FirstOrDefault(s => s.PageId == pageId));
+        public Task<SopRecord?> GetBySourcePathAsync(string path, CancellationToken ct = default)
+            => Task.FromResult(_w.Sops.Values.FirstOrDefault(s => string.Equals(s.SourceRelativePath, path, StringComparison.OrdinalIgnoreCase)));
 
         public Task AddAsync(SopRecord sop, CancellationToken ct = default)
         {

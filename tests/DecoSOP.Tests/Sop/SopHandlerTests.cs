@@ -4,6 +4,8 @@ using Sop.Application.Commands.AcceptImportedSop;
 using Sop.Application.Commands.AcceptImportedSopsInSection;
 using Sop.Application.Commands.CreateBinderSop;
 using Sop.Application.Commands.FlagImportedSop;
+using Sop.Application.Commands.ImportWordSop;
+using Sop.Application.Commands.RecheckWordSource;
 using Sop.Application.Commands.RestoreSopVersion;
 using Sop.Application.Commands.RetireSop;
 using Sop.Application.Commands.SaveSopPage;
@@ -246,6 +248,38 @@ public sealed class SopHandlerTests
             .HandleAsync(new CreateBinderSopCommand(null, "Official", "<p>o</p>", "Pat"));
         var flag = await new FlagImportedSopCommandHandler(_w, _w, TimeProvider.System).HandleAsync(new FlagImportedSopCommand(r.SopId!.Value, "Rev"));
         Assert.Equal(SopOutcome.Refused, flag.Outcome);
+    }
+
+    [Fact]
+    public async Task AWordFileIsImportedOnce_BySource_NotByTitle()
+    {
+        var import = new ImportWordSopCommandHandler(_w, TimeProvider.System);
+        ImportWordSopCommand Cmd(string path) => new(1, "Opening", "<p>x</p>", DateTime.UtcNow, path, null, Hash, 10, DateTime.UtcNow);
+
+        Assert.Equal(SopOutcome.Ok, (await import.HandleAsync(Cmd("Dept/Opening.docx"))).Outcome);
+        Assert.Equal(SopOutcome.Ok, (await import.HandleAsync(Cmd("Dept/Opening.docm"))).Outcome);   // same title, other file
+        Assert.Equal(SopOutcome.Refused, (await import.HandleAsync(Cmd("dept/OPENING.docx"))).Outcome);   // same file
+        Assert.Equal(2, _w.Sops.Count);
+        Assert.Equal(2, _w.Pages.Count);
+    }
+
+    [Fact]
+    public async Task ARecheckNeverOverwrites_AChangedImportIsFlagged_AChangedOfficialSopStaysOfficial()
+    {
+        var recheck = new RecheckWordSourceCommandHandler(_w, TimeProvider.System);
+        var (waitingPage, waiting) = Imported("Waiting", catalogId: 7);
+        var (_, official) = Imported("Official", catalogId: 8);
+        Assert.Equal(SopOutcome.Ok, (await Accept().HandleAsync(new AcceptImportedSopCommand(official.SopId, "Pat"))).Outcome);
+
+        Assert.Equal(WordSourceRecheck.Unchanged, await recheck.HandleAsync(new RecheckWordSourceCommand(waiting.SopId, Hash)));
+        Assert.Equal((SopState.Imported, SourceProblem.None), (_w.Sops[waiting.SopId].State, _w.Sops[waiting.SopId].Exception));
+
+        Assert.Equal(WordSourceRecheck.ChangedFlaggedForReview, await recheck.HandleAsync(new RecheckWordSourceCommand(waiting.SopId, "bbbb")));
+        Assert.Equal((SopState.Flagged, SourceProblem.Changed), (_w.Sops[waiting.SopId].State, _w.Sops[waiting.SopId].Exception));
+        Assert.Equal(waitingPage.Html, _w.Pages[waitingPage.PageId].Html);
+
+        Assert.Equal(WordSourceRecheck.ChangedOfficialKept, await recheck.HandleAsync(new RecheckWordSourceCommand(official.SopId, "bbbb")));
+        Assert.Equal((SopState.Official, SourceProblem.Changed), (_w.Sops[official.SopId].State, _w.Sops[official.SopId].Exception));
     }
 
     private sealed class ThrowingCatalog : ISourceFileCatalog

@@ -99,7 +99,6 @@ builder.Services.AddSingleton<Sop.Infrastructure.Persistence.ISopPageStoreFactor
 builder.Services.AddSingleton<Sop.Application.Abstractions.ISopPageDirectory, DecoSOP.Services.Library.BinderSopPageDirectory>();
 builder.Services.AddSingleton<Sop.Application.Abstractions.ISopNotifier, DecoSOP.Services.Library.SopNotifier>();
 builder.Services.AddScoped<Sop.Application.Abstractions.ISourceFileCatalog, DecoSOP.Services.Library.CatalogSourceFiles>();
-builder.Services.AddScoped<IRemovedFileReferencePolicy, DecoSOP.Services.Library.SopFileReferencePolicy>();
 builder.Services.AddScoped<DecoSOP.Services.Library.CurrentProfile>();
 builder.Services.AddScoped<DecoSOP.Services.Library.LibraryPageWriter>();
 builder.Services.AddScoped<DecoSOP.Services.Library.OfficialCopyLookup>();

@@ -10,6 +10,10 @@ public sealed class ImportWordSopCommandHandler(ISopUnitOfWork uow, TimeProvider
     public async Task<SopResult> HandleAsync(ImportWordSopCommand command, CancellationToken ct = default)
     {
         await using var scope = await uow.BeginAsync(ct);
+        // One SOP per Word file: a source that already has a record is never imported again
+        // (re-runs go through RecheckWordSource instead). Titles do not matter.
+        if (await scope.Sops.GetBySourcePathAsync(command.SourceRelativePath, ct) is { } existing)
+            return SopResult.Refused("This Word file has already been imported.", existing.SopId);
         var page = await scope.Pages.CreatePageAsync(command.SectionId, command.Title, command.Html,
             savedBy: "Word import", command.CreatedAt, ct);
         var sop = SopRecord.ImportFromWord(page.PageId, command.SourceRelativePath, command.SourceCatalogId,

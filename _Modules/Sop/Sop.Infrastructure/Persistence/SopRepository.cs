@@ -13,6 +13,9 @@ internal sealed class SopRepository(SopDbContext db) : ISopRepository
     public Task<SopRecord?> GetByPageIdAsync(int pageId, CancellationToken ct = default)
         => db.SopRecords.FirstOrDefaultAsync(s => s.PageId == pageId, ct);
 
+    public Task<SopRecord?> GetBySourcePathAsync(string sourceRelativePath, CancellationToken ct = default)
+        => db.SopRecords.FirstOrDefaultAsync(s => s.SourceRelativePath == sourceRelativePath, ct);   // NOCASE column
+
     public async Task AddAsync(SopRecord sop, CancellationToken ct = default)
     {
         db.SopRecords.Add(sop);
@@ -44,6 +47,12 @@ internal sealed class SopReader(IDbContextFactory<SopDbContext> factory) : ISopR
     {
         await using var db = await factory.CreateDbContextAsync(ct);
         return await db.SopRecords.AsNoTracking().FirstOrDefaultAsync(s => s.PageId == pageId, ct);
+    }
+
+    public async Task<SopRecord?> GetBySourcePathAsync(string sourceRelativePath, CancellationToken ct = default)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct);
+        return await db.SopRecords.AsNoTracking().FirstOrDefaultAsync(s => s.SourceRelativePath == sourceRelativePath, ct);
     }
 
     public async Task<IReadOnlyList<SopRecord>> GetByPageIdsAsync(IReadOnlyCollection<int> pageIds, CancellationToken ct = default)

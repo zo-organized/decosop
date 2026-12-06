@@ -13,8 +13,8 @@ using Xunit;
 namespace DecoSOP.Tests.Sop;
 
 /// <summary>
-/// Readers are always sent to the official copy (spec §6.2): lists, stars, the Word file's own
-/// address, and the folder sync's handling of an archived original's Favorites.
+/// Readers are sent to the official copy (spec §6.2) while the accepted Word original is in the
+/// catalog; legacy Favorites and list entries are not carried over after archiving.
 /// </summary>
 public sealed class SopLibraryTests : IDisposable
 {
@@ -31,7 +31,7 @@ public sealed class SopLibraryTests : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(Full(RelPath))!);
         var bytes = SopBinder.Docx("Sterilization steps");
         await File.WriteAllBytesAsync(Full(RelPath), bytes);
-        await _b.SyncAsync(_b.KeepPolicy);
+        await _b.SyncAsync();
         var catalogId = (await _b.CatalogFileAsync(RelPath)).Id;
 
         var imported = await _b.ImportAsync("Sterilization SOP", "<p>steps</p>", catalogId, SourceHash.Of(bytes));
@@ -55,117 +55,74 @@ public sealed class SopLibraryTests : IDisposable
         await db.SaveChangesAsync();
     }
 
-    private async Task<int> FavoritePrefsAsync(string type, int id)
-    {
-        await using var db = _b.CatalogDb.CreateDbContext();
-        return await db.UserPreferences.CountAsync(p => p.EntityType == type && p.EntityId == id && p.IsFavorited);
-    }
-
     [Fact]
-    public async Task AfterArchiving_FavoritesAndToReviewStillListTheSop_OpenThePage_AndTheStarTreatsBothIdentitiesAsOne()
+    public async Task WhileTheAcceptedOriginalIsInTheCatalog_OpeningItLeadsToThePage_EvenAfterItIsEditedInWord()
     {
         var (catalogId, pageId, _) = await AcceptedFromRealFileAsync();
         var identity = _b.Identity();
         var lists = _b.Lists(identity);
-        // Starred and put on To Review back when it was a Word file.
         await AddOldWordFileEntryAsync(lists, identity, UserListService.ReviewKey, catalogId);
-        await AddOldWordFileEntryAsync(lists, identity, UserListService.FavoritesKey, catalogId);
 
-        // Archive: the Word original leaves the synced folder; the sync removes it from the catalog.
-        File.Delete(Full(RelPath));
-        var pass = await _b.SyncAsync(_b.KeepPolicy);
-        Assert.Equal(1, pass.Removed);
-        Assert.Equal(1, await FavoritePrefsAsync(ListEntity.SopFile, catalogId));   // the move did not delete the Favorite
+        // Someone edits the Word file after acceptance: the Binder page stays official (§6.6).
+        await File.WriteAllBytesAsync(Full(RelPath), SopBinder.Docx("edited in Word"));
+        await _b.SyncAsync();
 
-        foreach (var key in new[] { UserListService.FavoritesKey, UserListService.ReviewKey })
-        {
-            var entry = Assert.Single(await lists.GetItemsAsync(key));
-            Assert.Equal(("Sterilization SOP", OfficialCopyLookup.PageHref(pageId), false), (entry.Title, entry.Href, entry.Missing));
-
-            // One click further, on the page: the star / tick is on.
-            Assert.Contains(key, await lists.GetMembershipAsync(ListEntity.OnlinePage, pageId));
-
-            // Turn it off: the entry disappears (both identities removed).
-            Assert.False(await lists.ToggleAsync(key, ListEntity.OnlinePage, pageId));
-            Assert.Empty(await lists.GetItemsAsync(key));
-            Assert.DoesNotContain(key, await lists.GetMembershipAsync(ListEntity.OnlinePage, pageId));
-
-            // Turn it on again: it appears exactly once.
-            Assert.True(await lists.ToggleAsync(key, ListEntity.OnlinePage, pageId));
-            var again = Assert.Single(await lists.GetItemsAsync(key));
-            Assert.Equal(OfficialCopyLookup.PageHref(pageId), again.Href);
-        }
-        Assert.Equal(0, await FavoritePrefsAsync(ListEntity.SopFile, catalogId));
-        Assert.Equal(1, await FavoritePrefsAsync(ListEntity.OnlinePage, pageId));
+        Assert.Equal(pageId, (await _b.Lookup.ForSourceAsync(catalogId))!.PageId);   // /sops/{id} shows "now lives in the Binder"
+        Assert.Equal($"/sops/{catalogId}", Assert.Single(await lists.GetItemsAsync(UserListService.ReviewKey)).Href);
+        Assert.Equal(SopState.Official, (await _b.Reader.GetByPageIdAsync(pageId))!.State);
     }
 
     [Fact]
-    public async Task SyncFailSafe_LookupDownKeepsTheFavorite_LaterPassStillKeepsIt_ThenItCanBeUnstarred()
+    public async Task AfterArchiving_TheSyncRemovesTheFilesFavorite_AndAnOldToReviewEntryShowsAsMissing()
     {
+        // Documented behaviour (spec §6.2): legacy stars and list entries are not carried over.
         var (catalogId, pageId, _) = await AcceptedFromRealFileAsync();
-        // A plain Word file (not an SOP) removed in the same pass, also starred.
-        await File.WriteAllBytesAsync(Full("Dept/Old form.docx"), SopBinder.Docx("old"));
-        await _b.SyncAsync(_b.KeepPolicy);
-        var plainId = (await _b.CatalogFileAsync("Dept/Old form.docx")).Id;
         var identity = _b.Identity();
-        await using (var db = _b.CatalogDb.CreateDbContext())
-        {
-            db.UserPreferences.Add(new UserPreference { ClientId = identity.ClientId, EntityType = ListEntity.SopFile, EntityId = catalogId, IsFavorited = true });
-            db.UserPreferences.Add(new UserPreference { ClientId = identity.ClientId, EntityType = ListEntity.SopFile, EntityId = plainId, IsFavorited = true });
-            await db.SaveChangesAsync();
-        }
+        var lists = _b.Lists(identity);
+        await AddOldWordFileEntryAsync(lists, identity, UserListService.FavoritesKey, catalogId);
+        await AddOldWordFileEntryAsync(lists, identity, UserListService.ReviewKey, catalogId);
 
         File.Delete(Full(RelPath));
-        File.Delete(Full("Dept/Old form.docx"));
-        await _b.SyncAsync(new UnavailablePolicy());   // the Binder lookup is down
-        Assert.Equal(1, await FavoritePrefsAsync(ListEntity.SopFile, catalogId));
-        Assert.Equal(1, await FavoritePrefsAsync(ListEntity.SopFile, plainId));   // kept too: a failed lookup erases nothing
+        Assert.Equal(1, (await _b.SyncAsync()).Removed);
 
-        await _b.SyncAsync(_b.KeepPolicy);              // the lookup is back
-        Assert.Equal(1, await FavoritePrefsAsync(ListEntity.SopFile, catalogId));   // still kept
-        Assert.Equal(0, await FavoritePrefsAsync(ListEntity.SopFile, plainId));     // asked again, and cleaned up now
-
-        var lists = _b.Lists(identity);
-        Assert.Equal(OfficialCopyLookup.PageHref(pageId), Assert.Single(await lists.GetItemsAsync(UserListService.FavoritesKey)).Href);
-        Assert.False(await lists.ToggleAsync(UserListService.FavoritesKey, ListEntity.OnlinePage, pageId));
         Assert.Empty(await lists.GetItemsAsync(UserListService.FavoritesKey));
+        Assert.True(Assert.Single(await lists.GetItemsAsync(UserListService.ReviewKey)).Missing);
+
+        // Staff remove the old entry and add the Binder page instead.
+        Assert.False(await lists.ToggleAsync(UserListService.ReviewKey, ListEntity.SopFile, catalogId));
+        Assert.True(await lists.ToggleAsync(UserListService.ReviewKey, ListEntity.OnlinePage, pageId));
+        Assert.True(await lists.ToggleAsync(UserListService.FavoritesKey, ListEntity.OnlinePage, pageId));
+        foreach (var key in new[] { UserListService.FavoritesKey, UserListService.ReviewKey })
+            Assert.Equal(OfficialCopyLookup.PageHref(pageId), Assert.Single(await lists.GetItemsAsync(key)).Href);
     }
 
     [Fact]
-    public async Task SamePathDifferentFile_GetsANewIdAndOpensNormally_TheOldFavoriteStillOpensThePage()
+    public async Task AFileThatStaysInPlace_KeepsItsFavorite()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Full("Dept/Form.docx"))!);
+        await File.WriteAllBytesAsync(Full("Dept/Form.docx"), SopBinder.Docx("form"));
+        await _b.SyncAsync();
+        var fileId = (await _b.CatalogFileAsync("Dept/Form.docx")).Id;
+        var lists = _b.Lists(_b.Identity());
+        Assert.True(await lists.ToggleAsync(UserListService.FavoritesKey, ListEntity.SopFile, fileId));
+
+        await _b.SyncAsync();
+        Assert.Equal($"/sops/{fileId}", Assert.Single(await lists.GetItemsAsync(UserListService.FavoritesKey)).Href);
+    }
+
+    [Fact]
+    public async Task SamePathDifferentFile_GetsANewIdAndOpensNormally()
     {
         var (catalogId, pageId, _) = await AcceptedFromRealFileAsync();
-        var identity = _b.Identity();
-        var lists = _b.Lists(identity);
-        await AddOldWordFileEntryAsync(lists, identity, UserListService.FavoritesKey, catalogId);
-
         File.Delete(Full(RelPath));
-        await _b.SyncAsync(_b.KeepPolicy);
+        await _b.SyncAsync();
         await File.WriteAllBytesAsync(Full(RelPath), SopBinder.Docx("An unrelated document"));
-        await _b.SyncAsync(_b.KeepPolicy);
+        await _b.SyncAsync();
 
         var newId = (await _b.CatalogFileAsync(RelPath)).Id;
         Assert.NotEqual(catalogId, newId);
-        Assert.Null(await _b.Lookup.ForSourceAsync(newId));              // opens as an ordinary file
-        Assert.Equal(pageId, (await _b.Lookup.ForSourceAsync(catalogId))!.PageId);   // the old ID still means the SOP
-        Assert.Equal(OfficialCopyLookup.PageHref(pageId), Assert.Single(await lists.GetItemsAsync(UserListService.FavoritesKey)).Href);
-    }
-
-    [Fact]
-    public async Task AnOfficialSopsWordFile_ItsListEntriesAndItsAddressOpenThePage_EvenAfterTheWordFileIsEdited()
-    {
-        var (catalogId, pageId, _) = await AcceptedFromRealFileAsync();
-        var identity = _b.Identity();
-        var lists = _b.Lists(identity);
-        await AddOldWordFileEntryAsync(lists, identity, UserListService.ReviewKey, catalogId);
-
-        // Someone edits the Word file after acceptance: the Binder page stays official.
-        await File.WriteAllBytesAsync(Full(RelPath), SopBinder.Docx("edited in Word"));
-        await _b.SyncAsync(_b.KeepPolicy);
-
-        Assert.Equal(pageId, (await _b.Lookup.ForSourceAsync(catalogId))!.PageId);   // /sops/{id} shows "now lives in the Binder"
-        Assert.Equal(OfficialCopyLookup.PageHref(pageId), Assert.Single(await lists.GetItemsAsync(UserListService.ReviewKey)).Href);
-        Assert.Equal(SopState.Official, (await _b.Reader.GetByPageIdAsync(pageId))!.State);
+        Assert.Null(await _b.Lookup.ForSourceAsync(newId));   // opens as an ordinary file
+        Assert.Equal(pageId, (await _b.Lookup.ForSourceAsync(catalogId))!.PageId);
     }
 
     [Fact]
@@ -198,11 +155,5 @@ public sealed class SopLibraryTests : IDisposable
             .Select(x => $"{Path.GetRelativePath(root, x.f)}:{x.i + 1}: {x.line.Trim()}")
             .ToList();
         Assert.Empty(offenders);
-    }
-
-    private sealed class UnavailablePolicy : IRemovedFileReferencePolicy
-    {
-        public Task<IReadOnlySet<int>> KeepReferencesAsync(string fileEntityType, IReadOnlyCollection<int> removedFileIds, CancellationToken ct)
-            => throw new Microsoft.Data.Sqlite.SqliteException("unable to open database file", 14);
     }
 }

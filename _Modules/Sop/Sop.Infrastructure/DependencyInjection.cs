@@ -9,6 +9,7 @@ using Sop.Application.Commands.AcceptImportedSopsInSection;
 using Sop.Application.Commands.CreateBinderSop;
 using Sop.Application.Commands.FlagImportedSop;
 using Sop.Application.Commands.ImportWordSop;
+using Sop.Application.Commands.RecheckWordSource;
 using Sop.Application.Commands.RestoreSopVersion;
 using Sop.Application.Commands.RetireSop;
 using Sop.Application.Commands.SaveSopPage;
@@ -18,7 +19,6 @@ using Sop.Application.Queries.GetOfficialVersion;
 using Sop.Application.Queries.GetOfficialVersions;
 using Sop.Application.Queries.GetReviewImports;
 using Sop.Application.Queries.GetSopsForPages;
-using Sop.Application.Queries.KeepRemovedSourceReferences;
 using Sop.Infrastructure.Persistence;
 
 namespace Sop.Infrastructure;
@@ -46,10 +46,10 @@ public static class DependencyInjection
         services.AddScoped<ICommandHandler<AcceptImportedSopsInSectionCommand, SectionAcceptanceResult>, AcceptImportedSopsInSectionCommandHandler>();
         services.AddScoped<ICommandHandler<FlagImportedSopCommand, SopResult>, FlagImportedSopCommandHandler>();
         services.AddScoped<ICommandHandler<ImportWordSopCommand, SopResult>, ImportWordSopCommandHandler>();
+        services.AddScoped<ICommandHandler<RecheckWordSourceCommand, WordSourceRecheck>, RecheckWordSourceCommandHandler>();
 
         services.AddScoped<IQueryHandler<GetSopsForPagesQuery, IReadOnlyDictionary<int, SopInfo>>, GetSopsForPagesQueryHandler>();
         services.AddScoped<IQueryHandler<GetOfficialCopiesQuery, IReadOnlyDictionary<int, OfficialCopy>>, GetOfficialCopiesQueryHandler>();
-        services.AddScoped<IQueryHandler<KeepRemovedSourceReferencesQuery, IReadOnlySet<int>>, KeepRemovedSourceReferencesQueryHandler>();
         services.AddScoped<IQueryHandler<GetReviewImportsQuery, IReadOnlyList<SopInfo>>, GetReviewImportsQueryHandler>();
         services.AddScoped<IQueryHandler<GetOfficialVersionsQuery, IReadOnlyList<OfficialVersionInfo>>, GetOfficialVersionsQueryHandler>();
         services.AddScoped<IQueryHandler<GetOfficialVersionQuery, OfficialVersionContent?>, GetOfficialVersionQueryHandler>();

@@ -98,10 +98,7 @@ public class UserListService
                 .Select(i => (i.EntityType, i.EntityId)).ToList();
         }
 
-        // An Official SOP can be on a list under both its identities (the Word file from before it
-        // was accepted, and the page); it is still one item.
-        var entries = (await ResolveAsync(db, refs))
-            .GroupBy(e => e.Missing ? $"{e.EntityType}:{e.EntityId}" : e.Href).Select(g => g.First()).ToList();
+        var entries = await ResolveAsync(db, refs);
         return key == FavoritesKey
             ? entries.OrderBy(e => e.Badge == "FOLDER" ? 0 : 1).ThenBy(e => e.Title, StringComparer.OrdinalIgnoreCase).ToList()
             : entries;
@@ -112,37 +109,19 @@ public class UserListService
     {
         await using var db = await _dbFactory.CreateDbContextAsync();
         var keys = new HashSet<string>();
-        // An Official SOP's page and its Word original count as one item (spec §6.2).
-        foreach (var (type, id) in await IdentitiesAsync(entityType, entityId))
-        {
-            if (await db.UserPreferences.AnyAsync(p => p.ClientId == Owner && p.EntityType == type
-                                                       && p.EntityId == id && p.IsFavorited))
-                keys.Add(FavoritesKey);
-            foreach (var l in await db.UserListItems
-                         .Where(i => i.List.OwnerKey == Owner && i.EntityType == type && i.EntityId == id)
-                         .Select(i => new { i.List.Id, i.List.IsBuiltIn }).ToListAsync())
-                keys.Add(l.IsBuiltIn ? ReviewKey : l.Id.ToString());
-        }
+        if (await db.UserPreferences.AnyAsync(p => p.ClientId == Owner && p.EntityType == entityType
+                                                   && p.EntityId == entityId && p.IsFavorited))
+            keys.Add(FavoritesKey);
+        foreach (var l in await db.UserListItems
+                     .Where(i => i.List.OwnerKey == Owner && i.EntityType == entityType && i.EntityId == entityId)
+                     .Select(i => new { i.List.Id, i.List.IsBuiltIn }).ToListAsync())
+            keys.Add(l.IsBuiltIn ? ReviewKey : l.Id.ToString());
         return keys;
-    }
-
-    /// <summary>
-    /// The item's identities: itself, plus the other identity of the same Official SOP (page ⇄
-    /// archived Word file). The page comes first: it is the one added when the item is ticked.
-    /// </summary>
-    private async Task<List<(string Type, int Id)>> IdentitiesAsync(string entityType, int entityId)
-    {
-        var alias = await _sops.AliasAsync(entityType, entityId);
-        if (alias is not { } a) return [(entityType, entityId)];
-        return entityType == ListEntity.OnlinePage ? [(entityType, entityId), a] : [a, (entityType, entityId)];
     }
 
     /// <summary>Adds the item to the list, or takes it off if it is already there. Returns whether it is on now.</summary>
     public async Task<bool> ToggleAsync(string key, string entityType, int entityId)
     {
-        var identities = await IdentitiesAsync(entityType, entityId);
-        if (identities.Count > 1) return await ToggleBothAsync(key, identities);
-
         bool isOn;
         if (key == FavoritesKey)
         {
@@ -163,57 +142,6 @@ public class UserListService
                 db.UserListItems.Remove(existing);
             await db.SaveChangesAsync();
             isOn = existing is null;
-        }
-        RaiseChanged();
-        return isOn;
-    }
-
-    /// <summary>
-    /// Toggle for an Official SOP with two identities (spec §6.2): if either is on, both come
-    /// off; otherwise only the page is added, so the item appears exactly once.
-    /// </summary>
-    private async Task<bool> ToggleBothAsync(string key, List<(string Type, int Id)> identities)
-    {
-        var (pageType, pageId) = identities[0];
-        bool isOn;
-        await using (var db = await _dbFactory.CreateDbContextAsync())
-        {
-            if (key == FavoritesKey)
-            {
-                var prefs = new List<UserPreference>();
-                foreach (var (type, id) in identities)
-                    prefs.AddRange(await db.UserPreferences
-                        .Where(p => p.ClientId == Owner && p.EntityType == type && p.EntityId == id).ToListAsync());
-                isOn = !prefs.Any(p => p.IsFavorited);
-                foreach (var p in prefs) p.IsFavorited = false;
-                if (isOn)
-                {
-                    var page = prefs.FirstOrDefault(p => p.EntityType == pageType && p.EntityId == pageId);
-                    if (page is null)
-                        db.UserPreferences.Add(page = new UserPreference { ClientId = Owner, EntityType = pageType, EntityId = pageId });
-                    page.IsFavorited = true;
-                }
-            }
-            else
-            {
-                var list = await FindListAsync(db, key) ?? throw new InvalidOperationException("That list no longer exists.");
-                var items = new List<UserListItem>();
-                foreach (var (type, id) in identities)
-                    items.AddRange(await db.UserListItems
-                        .Where(i => i.ListId == list.Id && i.EntityType == type && i.EntityId == id).ToListAsync());
-                isOn = items.Count == 0;
-                if (isOn)
-                    db.UserListItems.Add(new UserListItem { ListId = list.Id, EntityType = pageType, EntityId = pageId, AddedAt = DateTime.UtcNow });
-                else
-                    db.UserListItems.RemoveRange(items);
-            }
-            await db.SaveChangesAsync();
-        }
-
-        if (key == FavoritesKey)
-        {
-            foreach (var (type, _) in identities) InvalidateFavorites(type);
-            await _menuState.NotifyCategoryModified();
         }
         RaiseChanged();
         return isOn;
@@ -305,13 +233,7 @@ public class UserListService
         List<int> Ids(string type) => refs.Where(r => r.Type == type).Select(r => r.Id).ToList();
         var found = new Dictionary<(string, int), ListEntry>();
 
-        // The official-copy rule (spec §6.2), applied while the list is built: an entry that
-        // points at an Official SOP's Word file is built from the SOP's page — which is what
-        // keeps it listed, with the right title, after the Word file is archived.
         var sopIds = Ids(ListEntity.SopFile);
-        var official = sopIds.Count == 0 ? new Dictionary<int, Sop.Application.Queries.GetOfficialCopies.OfficialCopy>()
-            : (await _sops.ForSourcesAsync(sopIds)).ToDictionary(kv => kv.Key, kv => kv.Value);
-        sopIds = sopIds.Where(id => !official.ContainsKey(id)).ToList();
         foreach (var f in await db.SopFiles.AsNoTracking().Where(f => sopIds.Contains(f.Id))
                      .Select(f => new { f.Id, f.Title, f.FileName, Where = f.Category.Name }).ToListAsync())
             found[(ListEntity.SopFile, f.Id)] = new(ListEntity.SopFile, f.Id, f.Title, f.Where, $"/sops/{f.Id}",
@@ -334,33 +256,23 @@ public class UserListService
             found[(ListEntity.DocumentCategory, c.Id)] = new(ListEntity.DocumentCategory, c.Id, c.Name, "Documents", $"/documents/category/{c.Id}", "FOLDER");
 
         var pageIds = Ids(ListEntity.OnlinePage);
-        var allPageIds = pageIds.Concat(official.Values.Select(o => o.PageId)).Distinct().ToList();
-        if (allPageIds.Count > 0)
+        if (pageIds.Count > 0)
         {
             await using var online = await _onlineFactory.CreateDbContextAsync();
-            var pages = await online.Pages.AsNoTracking().Where(p => allPageIds.Contains(p.Id) && p.DeletedAt == null)
+            var pages = await online.Pages.AsNoTracking().Where(p => pageIds.Contains(p.Id) && p.DeletedAt == null)
                 .Select(p => new { p.Id, p.Title, p.Module, p.SectionId }).ToListAsync();
             var sectionIds = pages.Where(p => p.SectionId != null).Select(p => p.SectionId!.Value).Distinct().ToList();
             var sections = await online.Sections.AsNoTracking().Where(s => sectionIds.Contains(s.Id))
                 .ToDictionaryAsync(s => s.Id, s => s.Name);
-            // A page that is an unaccepted working copy opens its Word original instead (§6.1).
+            // A page that is an unaccepted working copy opens its Word original instead (spec §6.1).
             var workingCopies = (await _sops.SopsForPagesAsync(pageIds)).Values.Where(s => s.IsWorkingCopy)
                 .ToDictionary(s => s.PageId, s => s.SourceCatalogId);
-            var byId = pages.ToDictionary(p => p.Id);
-            string? Where(int? sectionId) => sectionId is int sid && sections.TryGetValue(sid, out var name) ? name : null;
-
-            foreach (var id in pageIds)
-            {
-                if (!byId.TryGetValue(id, out var p)) continue;
-                var href = workingCopies.TryGetValue(p.Id, out var src)
-                    ? (src is int c ? $"/sops/{c}" : "/review-imports")
-                    : $"/online/{OnlineModule.RouteSegment(p.Module)}/page/{p.Id}";
-                found[(ListEntity.OnlinePage, p.Id)] = new(ListEntity.OnlinePage, p.Id, p.Title, Where(p.SectionId), href, "ONLINE");
-            }
-            foreach (var (catalogId, copy) in official)
-                if (byId.TryGetValue(copy.PageId, out var p))
-                    found[(ListEntity.SopFile, catalogId)] = new(ListEntity.SopFile, catalogId, p.Title, Where(p.SectionId),
-                        OfficialCopyLookup.PageHref(p.Id), "ONLINE");
+            foreach (var p in pages)
+                found[(ListEntity.OnlinePage, p.Id)] = new(ListEntity.OnlinePage, p.Id, p.Title,
+                    p.SectionId is int sid && sections.TryGetValue(sid, out var name) ? name : null,
+                    workingCopies.TryGetValue(p.Id, out var src)
+                        ? (src is int c ? $"/sops/{c}" : "/review-imports")
+                        : $"/online/{OnlineModule.RouteSegment(p.Module)}/page/{p.Id}", "ONLINE");
         }
 
         return refs.Select(r => found.TryGetValue(r, out var e)

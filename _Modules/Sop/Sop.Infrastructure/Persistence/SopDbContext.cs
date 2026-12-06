@@ -28,6 +28,9 @@ public sealed class SopDbContext(DbContextOptions<SopDbContext> options) : DbCon
             e.Property(s => s.Exception).HasConversion<string>().HasMaxLength(20);
             e.HasIndex(s => s.PageId).IsUnique();
             e.HasIndex(s => s.SourceCatalogId);
+            // Word paths are case-insensitive on Windows; the importer finds a source by its path.
+            e.Property(s => s.SourceRelativePath).UseCollation("NOCASE");
+            e.HasIndex(s => s.SourceRelativePath);
             e.HasIndex(s => s.State);
         });
 

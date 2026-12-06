@@ -4,6 +4,8 @@ using DecoSOP.Models;
 using DecoSOP.Services.Online;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Sop.Application;
+using Sop.Application.Commands.AcceptImportedSop;
 using Sop.Domain;
 using Xunit;
 
@@ -97,7 +99,7 @@ public sealed class SopUpgradeAndImportTests : IDisposable
         var bytes = SopBinder.Docx("Sterilization", "Step one: gloves.");
         await File.WriteAllBytesAsync(Path.Combine(dept, "Sterilization.docx"), bytes);
         await File.WriteAllBytesAsync(Path.Combine(dept, "Not catalogued.docx"), SopBinder.Docx("Later"));
-        await _b.SyncAsync(null);
+        await _b.SyncAsync();
         var catalogued = await _b.CatalogFileAsync("Dept/Sterilization.docx");
         await using (var db = _b.CatalogDb.CreateDbContext())   // as if the sync had not seen this one yet
             await db.SopFiles.Where(f => f.StoredFileName == "Dept/Not catalogued.docx").ExecuteDeleteAsync();
@@ -126,7 +128,7 @@ public sealed class SopUpgradeAndImportTests : IDisposable
     {
         await BinderDatabase.UpgradeAsync(_b.OnlinePath);
         await File.WriteAllBytesAsync(Path.Combine(_b.Root, "Hand hygiene.docx"), SopBinder.Docx("Wash"));
-        await _b.SyncAsync(null);
+        await _b.SyncAsync();
         await _b.ExecAsync("CREATE TRIGGER FailRegistration BEFORE INSERT ON SopRecords BEGIN SELECT RAISE(ABORT, 'forced'); END;");
 
         var first = await WordImporter.RunAsync(["import-online", _b.Root, "--db", _b.OnlinePath, "--catalog-db", _b.CatalogPath]);
@@ -141,6 +143,74 @@ public sealed class SopUpgradeAndImportTests : IDisposable
         Assert.Equal(1, await _b.CountAsync("Pages"));
         var sop = Assert.Single(await _b.Reader.GetByStatesAsync([SopState.Imported]));
         Assert.Equal(("Hand hygiene.docx", (await _b.CatalogFileAsync("Hand hygiene.docx")).Id), (sop.SourceRelativePath, sop.SourceCatalogId));
+    }
+
+    private Task<int> ImportAsync()
+        => WordImporter.RunAsync(["import-online", _b.Root, "--db", _b.OnlinePath, "--catalog-db", _b.CatalogPath]);
+
+    [Fact]
+    public async Task TwoWordFilesWithTheSameTitle_BothImport()
+    {
+        var dept = Path.Combine(_b.Root, "Dept");
+        Directory.CreateDirectory(dept);
+        await File.WriteAllBytesAsync(Path.Combine(dept, "Opening.docx"), SopBinder.Docx("Open the docx way"));
+        await File.WriteAllBytesAsync(Path.Combine(dept, "Opening.docm"), SopBinder.Docx("Open the docm way"));
+        await _b.SyncAsync();
+
+        Assert.Equal(0, await ImportAsync());
+
+        Assert.Equal(2, await _b.CountAsync("Pages", "Title = 'Opening'"));
+        var records = await _b.Reader.GetByStatesAsync([SopState.Imported]);
+        Assert.Equal(["Dept/Opening.docm", "Dept/Opening.docx"], records.Select(r => r.SourceRelativePath).Order());
+    }
+
+    [Fact]
+    public async Task RerunningAnUnchangedSource_CreatesNoDuplicate()
+    {
+        await File.WriteAllBytesAsync(Path.Combine(_b.Root, "Hand hygiene.docx"), SopBinder.Docx("Wash"));
+        await _b.SyncAsync();
+        Assert.Equal(0, await ImportAsync());
+        var before = Assert.Single(await _b.Reader.GetByStatesAsync([SopState.Imported]));
+
+        Assert.Equal(0, await ImportAsync());
+
+        Assert.Equal(1, await _b.CountAsync("Pages"));
+        var after = Assert.Single(await _b.Reader.GetByStatesAsync([SopState.Imported]));
+        Assert.Equal((before.SopId, SourceProblem.None), (after.SopId, after.Exception));
+    }
+
+    [Fact]
+    public async Task RerunningAChangedSource_NeverOverwrites_ImportedIsFlaggedForReview_OfficialStaysOfficial()
+    {
+        var waitingFile = Path.Combine(_b.Root, "Waiting.docx");
+        var officialFile = Path.Combine(_b.Root, "Accepted.docx");
+        await File.WriteAllBytesAsync(waitingFile, SopBinder.Docx("waiting v1"));
+        await File.WriteAllBytesAsync(officialFile, SopBinder.Docx("accepted v1"));
+        await _b.SyncAsync();
+        Assert.Equal(0, await ImportAsync());
+        var records = await _b.Reader.GetByStatesAsync([SopState.Imported]);
+        var waiting = records.Single(r => r.SourceRelativePath == "Waiting.docx");
+        var official = records.Single(r => r.SourceRelativePath == "Accepted.docx");
+        var accepted = await _b.Accept.HandleAsync(new AcceptImportedSopCommand(official.SopId, "Pat"));
+        Assert.True(accepted.Succeeded, $"{accepted.Outcome} {accepted.Problem} {accepted.Message}");
+
+        // Both Word files are edited, then the importer runs again.
+        await File.WriteAllBytesAsync(waitingFile, SopBinder.Docx("waiting v2"));
+        await File.WriteAllBytesAsync(officialFile, SopBinder.Docx("accepted v2"));
+        Assert.Equal(0, await ImportAsync());
+
+        Assert.Equal(2, await _b.CountAsync("Pages"));
+        Assert.Contains("waiting v1", (await _b.PageAsync(waiting.PageId)).Html);
+        Assert.Contains("accepted v1", (await _b.PageAsync(official.PageId)).Html);
+
+        var flagged = (await _b.Reader.GetByIdAsync(waiting.SopId))!;
+        Assert.Equal((SopState.Flagged, SourceProblem.Changed), (flagged.State, flagged.Exception));
+        var review = await _b.ReviewImports.HandleAsync(new());
+        Assert.Contains(review, r => r.SopId == waiting.SopId);
+
+        var kept = (await _b.Reader.GetByIdAsync(official.SopId))!;
+        Assert.Equal((SopState.Official, SourceProblem.Changed), (kept.State, kept.Exception));
+        Assert.Single(await _b.Reader.GetOfficialVersionsAsync(official.SopId));   // no new official version
     }
 
     [Fact]

@@ -8,6 +8,7 @@ using DecoSOP.Models;
 using DecoSOP.Services.Library;
 using Microsoft.EntityFrameworkCore;
 using Sop.Application.Commands.ImportWordSop;
+using Sop.Application.Commands.RecheckWordSource;
 
 namespace DecoSOP.Services.Online;
 
@@ -109,9 +110,10 @@ public static class WordImporter
             Console.WriteLine(catalog.Count > 0
                 ? $"File catalog: {catalog.Count} SOP file(s) in {catalogPath}; paths are relative to {sopRoot}"
                 : $"File catalog: none found at {catalogPath}. Pages are imported, but each is an exception in Review imports until matched.");
-        var importSop = new ImportWordSopCommandHandler(
-            Sop.Infrastructure.DependencyInjection.CreateUnitOfWork(BinderDatabase.ConnectionString(dbPath), new BinderSopPageStoreFactory()),
-            TimeProvider.System);
+        var sopUow = Sop.Infrastructure.DependencyInjection.CreateUnitOfWork(BinderDatabase.ConnectionString(dbPath), new BinderSopPageStoreFactory());
+        var importSop = new ImportWordSopCommandHandler(sopUow, TimeProvider.System);
+        var recheckSop = new RecheckWordSourceCommandHandler(sopUow, TimeProvider.System);
+        var sopReader = Sop.Infrastructure.DependencyInjection.CreateReader(BinderDatabase.ConnectionString(dbPath));
 
         var sections = new SectionResolver(db, module);
         await sections.LoadAsync();
@@ -129,19 +131,37 @@ public static class WordImporter
             var c = candidates[i];
             try
             {
+                // Read the file once: the hash recorded is of exactly the bytes that are converted,
+                // even if someone saves the Word file while the import runs.
+                var bytes = await File.ReadAllBytesAsync(c.FullPath);
+                var sourceHash = SourceHash.Of(bytes);
+                var relPath = Path.GetRelativePath(sopRoot, Path.GetFullPath(c.FullPath)).Replace('\\', '/');
+
+                // SOPs are matched by their Word file, never by title: two files with the same title
+                // are two SOPs, and a file that already has an SOP is never imported twice or
+                // overwritten. A changed file is marked for a person to decide (spec §6.6).
+                if (isSop && await sopReader.GetBySourcePathAsync(relPath) is { } existing)
+                {
+                    skipped++;
+                    var recheck = await recheckSop.HandleAsync(new RecheckWordSourceCommand(existing.SopId, sourceHash));
+                    report.Append(Csv("skipped", c.FullPath, recheck switch
+                    {
+                        WordSourceRecheck.Unchanged => "already imported",
+                        WordSourceRecheck.ChangedFlaggedForReview => "changed since import: not overwritten; flagged in Review imports",
+                        WordSourceRecheck.ChangedOfficialKept => "changed since acceptance: not overwritten; the Binder page stays official",
+                        _ => "SOP retired",
+                    }));
+                    continue;
+                }
+
                 var sectionId = await sections.EnsureAsync(c.Folders);
-                if (await db.Pages.AnyAsync(p => p.Module == module && p.SectionId == sectionId
-                                                 && p.Title == c.Title && p.DeletedAt == null))
+                if (!isSop && await db.Pages.AnyAsync(p => p.Module == module && p.SectionId == sectionId
+                                                           && p.Title == c.Title && p.DeletedAt == null))
                 {
                     skipped++;
                     report.Append(Csv("skipped", c.FullPath, "already imported"));
                     continue;
                 }
-
-                // Read the file once: the hash recorded is of exactly the bytes that are converted,
-                // even if someone saves the Word file while the import runs.
-                var bytes = await File.ReadAllBytesAsync(c.FullPath);
-                var sourceHash = SourceHash.Of(bytes);
                 var snapshot = docConverter.Snapshot(bytes, Path.GetExtension(c.FullPath));
                 var docxPath = Path.GetExtension(c.FullPath).Equals(".doc", StringComparison.OrdinalIgnoreCase)
                     ? docConverter.ToDocx(snapshot)
@@ -166,11 +186,11 @@ public static class WordImporter
                 if (isSop)
                 {
                     // Page and SOP record in one transaction: a failure leaves neither behind,
-                    // so the title-skip rule above can never strand a page without its record.
-                    var relPath = Path.GetRelativePath(sopRoot, Path.GetFullPath(c.FullPath)).Replace('\\', '/');
+                    // so a re-run imports the file cleanly.
                     int? catalogId = catalog.TryGetValue(relPath, out var id) ? id : null;
-                    await importSop.HandleAsync(new ImportWordSopCommand(sectionId, c.Title, html, modified,
+                    var result = await importSop.HandleAsync(new ImportWordSopCommand(sectionId, c.Title, html, modified,
                         relPath, catalogId, sourceHash, bytes.LongLength, modified));
+                    if (!result.Succeeded) throw new InvalidOperationException(result.Message);
                     if (catalogId is null) notes = ("not in the file catalog; " + notes).TrimEnd(' ', ';');
                 }
                 else
