@@ -1,691 +1,68 @@
-@using DecoSOP.Services
-@using DecoSOP.Services.Search
-@using DecoSOP.Services.Online
-@using DecoSOP.Models
-@inject DataCacheService Cache
-@inject OnlineBinderService Online
-@inject DecoSOP.Services.Library.OfficialCopyLookup Sops
-@inject SopFileService SopFileService
-@inject DocumentService DocService
+@inject SidebarViewModel Vm
+@inject LibrarySelection Selection
 @inject NavigationManager Nav
-@inject ContextMenuState MenuState
-@inject UserPreferenceService Prefs
-@inject SyncNotificationService SyncNotify
 @implements IDisposable
 
-@* The app name lives in the blue header (AppHeader); the sidebar opens straight onto the switch.
-   LOCAL = the synced folders (Word/Excel/PDF files); ONLINE = pages written in DecoSOP. *@
-<div class="source-toggle-wrap px-2 pt-2">
-    <div class="source-toggle" role="group" aria-label="Library source">
-        <button class="source-toggle-btn @(IsOnline ? "" : "active")" @onclick="() => SwitchSource(false)"
-                title="SOPs and documents from the synced folders">Local</button>
-        <span class="source-toggle-sep" aria-hidden="true">|</span>
-        <button class="source-toggle-btn @(IsOnline ? "active" : "")" @onclick="() => SwitchSource(true)"
-                title="Pages written here in DecoSOP">Online</button>
-    </div>
-</div>
-
-<div class="mode-toggle px-2 py-1" data-mode="@currentMode">
-    <button class="mode-toggle-btn @(currentMode == "sop" ? "active" : "")" @onclick="@(() => SwitchMode("sop"))">SOPs</button>
-    <button class="mode-toggle-btn @(currentMode == "doc" ? "active" : "")" @onclick="@(() => SwitchMode("doc"))">Docs</button>
+@* Left column: the SOPs / Docs switch, search, the area's links and its section tree. Opening a
+   section shows its pages and files in the middle column. *@
+<div class="mode-toggle px-2 pt-2 pb-1" data-mode="@Vm.ModeAttribute" role="group" aria-label="Library area">
+    <a class="mode-toggle-btn @(Vm.Area == LibraryArea.Sops ? "active" : "")" href="@SidebarViewModel.AreaHref(LibraryArea.Sops)"
+       aria-current="@(Vm.Area == LibraryArea.Sops ? "true" : null)">SOPs</a>
+    <a class="mode-toggle-btn @(Vm.Area == LibraryArea.Docs ? "active" : "")" href="@SidebarViewModel.AreaHref(LibraryArea.Docs)"
+       aria-current="@(Vm.Area == LibraryArea.Docs ? "true" : null)">Docs</a>
 </div>
 
 <div class="sidebar-content">
-    @* Above the mode split: searching is the one thing that should work from anywhere,
-       including Favorites, where there is otherwise no way to reach it. *@
-    <div class="sidebar-search px-2 py-1">
-        <input type="text" class="form-control form-control-sm" aria-label="Search SOPs and documents"
+    <div class="sidebar-search px-2 py-1" role="search">
+        <input type="search" class="form-control form-control-sm" aria-label="Search SOPs and documents"
                placeholder="Search SOPs and documents..."
-               @bind="searchQuery" @bind:event="oninput" @bind:after="OnSearchChanged" @onkeyup="OnSearchKeyUp" />
+               @bind="Vm.Query" @bind:event="oninput" @bind:after="OnSearchChanged" @onkeyup="OnSearchKeyUp" />
     </div>
 
-    @if (IsOnline)
-    {
-        @* --- ONLINE binder tree --- *@
-        <nav class="nav flex-column">
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="@homeHref" Match="NavLinkMatch.All">
-                    Home
-                </NavLink>
-            </div>
-            <div class="nav-item px-3">
-                <NavLink class="nav-link nav-link-new" href="@OnlineNewPageHref(CurrentOnlineSectionId)" Match="NavLinkMatch.All">
-                    + New page
-                </NavLink>
-            </div>
-            @if (OnlineModuleKey == OnlineModule.Sop)
-            {
-                <div class="nav-item px-3">
-                    <NavLink class="nav-link" href="/review-imports" Match="NavLinkMatch.Prefix">Review imports</NavLink>
-                </div>
-            }
-
-            @if (CurrentOnlineTree is not OnlineTree tree)
-            {
-                @foreach (var w in skeletonWidths.Take(6))
-                {
-                    <div class="nav-item px-3">
-                        <div class="skeleton-line sidebar-skeleton" style="width:@(w)%;"></div>
-                    </div>
-                }
-            }
-            else
-            {
-                @foreach (var section in tree.Sections)
-                {
-                    @RenderOnlineTree(section, 0)
-                }
-                @foreach (var pg in tree.RootPages)
-                {
-                    <div class="nav-item px-3">
-                        <NavLink class="nav-link" href="@($"{OnlineBase}/page/{pg.Id}")">@pg.Title</NavLink>
-                    </div>
-                }
-                @if (tree.Sections.Count == 0 && tree.RootPages.Count == 0)
-                {
-                    <div class="px-3 py-2 text-muted small">No pages yet.</div>
-                }
-            }
-        </nav>
-    }
-    else if (currentMode == "favorites")
-    {
-        <nav class="nav flex-column">
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="favorites" Match="NavLinkMatch.All">
-                    &#9733; All Favorites
-                </NavLink>
-            </div>
-
-            @if (!_favoritesLoaded)
-            {
-                @foreach (var w in skeletonWidths)
-                {
-                    <div class="nav-item px-3">
-                        <div class="skeleton-line sidebar-skeleton" style="width:@(w)%;"></div>
-                    </div>
-                }
-            }
-            else
-            {
-                @if (sopFavoriteCategories.Count > 0 || sopFavoriteDocuments.Count > 0)
-                {
-                    <div class="nav-section px-3">
-                        <span class="nav-section-toggle" style="cursor:default;">
-                            <span class="nav-section-title">SOPs</span>
-                        </span>
-                    </div>
-                    @FavoriteLinks(sopFavoriteCategories, SopFavoriteDocLinks, "sops", sopCatPrefs)
-                }
-
-                @if (docFavoriteCategories.Count > 0 || docFavoriteDocuments.Count > 0)
-                {
-                    <div class="nav-section px-3">
-                        <span class="nav-section-toggle" style="cursor:default;">
-                            <span class="nav-section-title">Documents</span>
-                        </span>
-                    </div>
-                    @FavoriteLinks(docFavoriteCategories, DocFavoriteDocLinks, "documents", docCatPrefs)
-                }
-
-                @if (sopFavoriteCategories.Count == 0 && sopFavoriteDocuments.Count == 0
-                  && docFavoriteCategories.Count == 0 && docFavoriteDocuments.Count == 0)
-                {
-                    <div class="px-3 py-2 text-muted small">No favorites yet.</div>
-                }
-            }
-        </nav>
-    }
-    else
-    {
-        @* --- Favorites --- *@
-        @if (hasFavorites)
+    <nav class="nav flex-column" aria-label="@($"{SectionContentsViewModel.AreaName(Vm.Area)} links")">
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="@Vm.HomeHref" Match="NavLinkMatch.All">Home</NavLink>
+        </div>
+        <div class="nav-item px-3">
+            <NavLink class="nav-link nav-link-new" href="@Vm.NewPageHref" Match="NavLinkMatch.All">+ New page</NavLink>
+        </div>
+        @if (Vm.ShowsReviewImports)
         {
-            <div class="nav-section px-3">
-                <button class="nav-section-toggle" @onclick="() => favoritesExpanded = !favoritesExpanded">
-                    <span class="toggle-icon">@(favoritesExpanded ? "▾" : "▸")</span>
-                    <span class="nav-section-title">&#9733; Favorites</span>
-                    <span class="nav-section-count">@favoritesCount</span>
-                </button>
-            </div>
-
-            @if (favoritesExpanded)
-            {
-                @if (currentMode == "doc")
-                {
-                    @FavoriteLinks(docFavoriteCategories, DocFavoriteDocLinks, "documents", docCatPrefs)
-                }
-                else
-                {
-                    @FavoriteLinks(sopFavoriteCategories, SopFavoriteDocLinks, "sops", sopCatPrefs)
-                }
-
-                <hr class="sidebar-divider" />
-            }
-        }
-
-        @* --- Category tree --- *@
-        <nav class="nav flex-column">
             <div class="nav-item px-3">
-                <NavLink class="nav-link" href="@homeHref" Match="NavLinkMatch.All">
-                    Home
-                </NavLink>
+                <NavLink class="nav-link" href="/review-imports" Match="NavLinkMatch.Prefix">Review imports</NavLink>
             </div>
+        }
+    </nav>
 
-            @if (currentModeCategories is null)
-            {
-                @foreach (var w in skeletonWidths)
-                {
-                    <div class="nav-item px-3">
-                        <div class="skeleton-line sidebar-skeleton" style="width:@(w)%;"></div>
-                    </div>
-                }
-            }
-            else if (currentMode == "doc")
-            {
-                @foreach (var category in docCategories!.OrderByDescending(c => IsPinned(docCatPrefs, c.Id)).ThenBy(c => c.Name))
-                {
-                    @RenderTree(category, 0, "documents", CategoryType.Document, docCatPrefs, expandedDocCategories,
-                        c => c.Children, c => c.Documents.Select(d => (d.Id, d.Title)), c => c.Documents.Count)
-                }
-            }
-            else
-            {
-                @foreach (var category in sopCategories!.OrderByDescending(c => IsPinned(sopCatPrefs, c.Id)).ThenBy(c => c.Name))
-                {
-                    @RenderTree(category, 0, "sops", CategoryType.Sop, sopCatPrefs, expandedSopCategories,
-                        c => c.Children, c => c.Documents.Select(d => (d.Id, d.Title)), c => c.Documents.Count)
-                }
-            }
-        </nav>
-    }
+    <SectionTreeColumn />
 </div>
 
 <div class="sidebar-footer">
-    <a href="/settings" class="sidebar-settings-link" title="Settings">&#9881;</a>
+    <a href="/settings" class="sidebar-settings-link" title="Settings" aria-label="Settings">&#9881;</a>
     <span class="sidebar-version">v@(AppVersion)</span>
 </div>
 
 @code {
     private static readonly string AppVersion = System.Reflection.Assembly.GetExecutingAssembly()
         .GetName().Version?.ToString(3) ?? "1.0.0";
-    private static readonly Random _rng = new();
-    private int[] skeletonWidths = Enumerable.Range(0, 16).Select(_ => _rng.Next(65, 96)).ToArray();
-    // --- Cached data (read from shared DataCacheService) ---
-    private List<SopCategory>? sopCategories;
-    private List<SopCategory> sopFavoriteCategories = [];
-    private List<SopFile> sopFavoriteDocuments = [];
-
-    private List<DocumentCategory>? docCategories;
-    private List<DocumentCategory> docFavoriteCategories = [];
-    private List<OfficeDocument> docFavoriteDocuments = [];
-
-    // --- Per-user preference dictionaries ---
-    private Dictionary<int, UserPreference> sopCatPrefs = new();
-    private Dictionary<int, UserPreference> docCatPrefs = new();
-
-    private static bool IsFavorited(Dictionary<int, UserPreference> prefs, int id) => prefs.TryGetValue(id, out var p) && p.IsFavorited;
-    private static bool IsPinned(Dictionary<int, UserPreference> prefs, int id) => prefs.TryGetValue(id, out var p) && p.IsPinned;
-    private static string? GetColor(Dictionary<int, UserPreference> prefs, int id) => prefs.TryGetValue(id, out var p) ? p.Color : null;
-
-    // --- Shared state ---
-    private HashSet<int> expandedSopCategories = [];
-    private HashSet<int> expandedDocCategories = [];
-    private string searchQuery = string.Empty;
-    private bool favoritesExpanded = true;
     private System.Timers.Timer? debounceTimer;
-
-    private bool _favoritesLoaded;
-
-    // --- ONLINE binder ---
-    private OnlineTree? onlineSopTree;
-    private OnlineTree? onlineDocTree;
-    private HashSet<int> expandedOnlineSections = [];
-
-    /// <summary>
-    /// Whether the sidebar shows the ONLINE binder. Driven by the URL like everything else here,
-    /// so a bookmarked or shared link opens in the right mode. Search results remember it through
-    /// their "from" parameter.
-    /// </summary>
-    private bool IsOnline
-    {
-        get
-        {
-            var path = NavPath;
-            if (path.StartsWith("/online", StringComparison.OrdinalIgnoreCase)) return true;
-            return path.StartsWith("/search", StringComparison.OrdinalIgnoreCase)
-                && FromQuery(Nav.Uri) is "osop" or "odoc";
-        }
-    }
-
-    private string NavPath
-    {
-        get
-        {
-            try { return new Uri(Nav.Uri).AbsolutePath; }
-            catch (UriFormatException) { return "/"; }
-        }
-    }
-
-    private string OnlineModuleKey => currentMode == "doc" ? OnlineModule.Doc : OnlineModule.Sop;
-    private string OnlineBase => $"/online/{OnlineModule.RouteSegment(OnlineModuleKey)}";
-    private OnlineTree? CurrentOnlineTree => currentMode == "doc" ? onlineDocTree : onlineSopTree;
-
-    /// <summary>Which data set the sidebar shows: sop, doc, favorites, osop or odoc.</summary>
-    private string DataKey => IsOnline ? (currentMode == "doc" ? "odoc" : "osop") : currentMode;
-
-    /// <summary>The ONLINE folder the user is looking at (or the folder of the page they are reading).</summary>
-    private int? CurrentOnlineSectionId
-    {
-        get
-        {
-            var parts = NavPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-            // /online/{module}/section/{id}  or  /online/{module}/page/{id}[/edit]
-            if (parts.Length >= 4 && int.TryParse(parts[3], out var id))
-            {
-                if (parts[2].Equals("section", StringComparison.OrdinalIgnoreCase)) return id;
-                if (parts[2].Equals("page", StringComparison.OrdinalIgnoreCase)) return CurrentOnlineTree?.SectionOfPage(id);
-            }
-            return null;
-        }
-    }
-
-    private string OnlineNewPageHref(int? sectionId)
-        => sectionId is int sid ? $"{OnlineBase}/new?section={sid}" : $"{OnlineBase}/new";
-
-    private string currentMode
-    {
-        get
-        {
-            var uri = Nav.Uri;
-            if (NavPath.StartsWith("/online/documents", StringComparison.OrdinalIgnoreCase)) return "doc";
-            if (NavPath.StartsWith("/online", StringComparison.OrdinalIgnoreCase)) return "sop";
-            if (uri.Contains("/favorites", StringComparison.OrdinalIgnoreCase)) return "favorites";
-            // The results route carries the module it was launched from, so searching out of
-            // Documents does not silently swap the sidebar to the SOP tree and strand you there.
-            if (uri.Contains("/search", StringComparison.OrdinalIgnoreCase)) return ModeFromQuery(uri);
-            if (uri.Contains("/documents", StringComparison.OrdinalIgnoreCase)) return "doc";
-            return "sop";
-        }
-    }
-
-    private static string? FromQuery(string uri)
-    {
-        try
-        {
-            var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri(uri).Query);
-            return query.TryGetValue("from", out var from) ? from.ToString() : null;
-        }
-        catch (UriFormatException) { return null; }
-    }
-
-    private static string ModeFromQuery(string uri) => FromQuery(uri) switch
-    {
-        "doc" or "odoc" => "doc",
-        _ => "sop"
-    };
-
-    private object? currentModeCategories => DataKey switch
-    {
-        "favorites" => _favoritesLoaded ? (object)true : null,
-        "osop" => onlineSopTree,
-        "odoc" => onlineDocTree,
-        "doc" => docCategories,
-        _ => sopCategories
-    };
-
-    private string homeHref => IsOnline ? OnlineBase : currentMode switch
-    {
-        "favorites" => "favorites",
-        "doc" => "documents",
-        _ => ""
-    };
-
-    private bool hasFavorites => IsOnline ? false : currentMode switch
-    {
-        "favorites" => false,
-        "doc" => docFavoriteCategories.Count > 0 || docFavoriteDocuments.Count > 0,
-        _ => sopFavoriteCategories.Count > 0 || sopFavoriteDocuments.Count > 0
-    };
-
-    private int favoritesCount => currentMode switch
-    {
-        "favorites" => 0,
-        "doc" => docFavoriteCategories.Count + docFavoriteDocuments.Count,
-        _ => sopFavoriteCategories.Count + sopFavoriteDocuments.Count
-    };
 
     protected override void OnInitialized()
     {
-        // Seed from the URL on first render too, not just on navigation: a results page opened
-        // directly, bookmarked, or shared would otherwise show an empty box above its own results.
-        if (IsOnResults) searchQuery = QueryFromUrl(Nav.Uri);
-
+        Vm.FollowLocation(Nav.Uri);
         Nav.LocationChanged += OnLocationChanged;
-        MenuState.OnCategoryModified += OnCategoryModified;
-        MenuState.OnChange += StateHasChanged;
-        SyncNotify.OnReconciled += OnReconciled;
+        Selection.Changed += OnSelectionChanged;
     }
 
-    // Fired (off the circuit's thread) when the background folder sync changes data.
-    // Reuse the existing category-modified refresh path so the sidebar and all open pages update.
-    private async Task OnReconciled(SyncScope scope)
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => InvokeAsync(() =>
     {
-        try { await MenuState.NotifyCategoryModified(); }
-        catch (ObjectDisposedException) { }
-        catch (OperationCanceledException) { }
-    }
+        Vm.FollowLocation(e.Location);
+        StateHasChanged();
+    });
 
-    protected override Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (firstRender)
-            _ = PreloadAllModesAsync();
-        return Task.CompletedTask;
-    }
+    private void OnSelectionChanged() => InvokeAsync(StateHasChanged);
 
-    private CancellationTokenSource _cts = new();
-
-    private async Task PreloadAllModesAsync()
-    {
-        try
-        {
-            var mode = DataKey;
-
-            await Task.Run(async () => await LoadModeData(mode), _cts.Token);
-            StateHasChanged();
-
-            foreach (var m in new[] { "sop", "doc" })
-            {
-                if (m != mode)
-                    await Task.Run(async () => await LoadModeData(m), _cts.Token);
-            }
-        }
-        catch (ObjectDisposedException) { }
-        catch (OperationCanceledException) { }
-    }
-
-    private async Task OnCategoryModified()
-    {
-        try
-        {
-            Cache.InvalidateAll();
-            _favoritesLoaded = false;
-            var mode = DataKey;
-            // The ONLINE side not on screen reloads when it is next shown.
-            if (mode != "osop") onlineSopTree = null;
-            if (mode != "odoc") onlineDocTree = null;
-            await Task.Run(async () => await LoadModeData(mode), _cts.Token);
-            await InvokeAsync(StateHasChanged);
-        }
-        catch (ObjectDisposedException) { }
-        catch (OperationCanceledException) { }
-    }
-
-    private async void OnLocationChanged(object? sender, LocationChangedEventArgs e)
-    {
-        try
-        {
-            await InvokeAsync(() =>
-            {
-                // Keep the box populated while the results it produced are on screen —
-                // clearing it here would wipe the query the moment our own navigation landed.
-                // Opening one of the results, or going anywhere else, resets it.
-                if (IsOnResults)
-                {
-                    // A results URL opened directly, shared, or reloaded must show its query in
-                    // the box — otherwise the only control on the page contradicts the screen.
-                    searchQuery = QueryFromUrl(Nav.Uri);
-                }
-                else
-                {
-                    searchQuery = string.Empty;
-                }
-                StateHasChanged();
-            });
-
-            if (currentModeCategories is null)
-            {
-                var mode = DataKey;
-                await Task.Run(async () => await LoadModeData(mode), _cts.Token);
-                await InvokeAsync(StateHasChanged);
-            }
-        }
-        catch (ObjectDisposedException) { }
-        catch (OperationCanceledException) { }
-    }
-
-    public void Dispose()
-    {
-        debounceTimer?.Stop();
-        debounceTimer?.Dispose();
-        _cts.Cancel();
-        _cts.Dispose();
-        Nav.LocationChanged -= OnLocationChanged;
-        MenuState.OnCategoryModified -= OnCategoryModified;
-        MenuState.OnChange -= StateHasChanged;
-        SyncNotify.OnReconciled -= OnReconciled;
-    }
-
-    private void SwitchMode(string mode)
-    {
-        searchQuery = string.Empty;
-        if (IsOnline)
-        {
-            Nav.NavigateTo(mode == "doc" ? "/online/documents" : "/online/sops");
-            return;
-        }
-        Nav.NavigateTo(mode switch
-        {
-            "doc" => "/documents",
-            _ => "/"
-        });
-    }
-
-    /// <summary>Flip between LOCAL and ONLINE, staying on the same SOPs/Docs side.</summary>
-    private void SwitchSource(bool online)
-    {
-        if (online == IsOnline) return;
-        searchQuery = string.Empty;
-        var doc = currentMode == "doc";
-        Nav.NavigateTo(online
-            ? (doc ? "/online/documents" : "/online/sops")
-            : (doc ? "/documents" : "/"));
-    }
-
-    private async Task LoadModeData(string mode)
-    {
-        switch (mode)
-        {
-            case "osop":
-                onlineSopTree = await Sops.WithoutWorkingCopiesAsync(await Online.GetTreeAsync(OnlineModule.Sop));
-                break;
-            case "odoc":
-                onlineDocTree = await Online.GetTreeAsync(OnlineModule.Doc);
-                break;
-            case "favorites":
-                sopFavoriteCategories = await Cache.GetSopFavoriteCategoriesAsync();
-                sopFavoriteDocuments = await Cache.GetSopFavoriteDocumentsAsync();
-                docFavoriteCategories = await Cache.GetDocFavoriteCategoriesAsync();
-                docFavoriteDocuments = await Cache.GetDocFavoriteDocumentsAsync();
-                sopCatPrefs = await Cache.GetSopCategoryPrefsAsync();
-                docCatPrefs = await Cache.GetDocCategoryPrefsAsync();
-                _favoritesLoaded = true;
-                break;
-            case "doc":
-                docCategories = await Cache.GetDocTreeAsync();
-                docFavoriteCategories = await Cache.GetDocFavoriteCategoriesAsync();
-                docFavoriteDocuments = await Cache.GetDocFavoriteDocumentsAsync();
-                docCatPrefs = await Cache.GetDocCategoryPrefsAsync();
-                break;
-            default:
-                sopCategories = await Cache.GetSopTreeAsync();
-                sopFavoriteCategories = await Cache.GetSopFavoriteCategoriesAsync();
-                sopFavoriteDocuments = await Cache.GetSopFavoriteDocumentsAsync();
-                sopCatPrefs = await Cache.GetSopCategoryPrefsAsync();
-                break;
-        }
-    }
-
-    // --- ONLINE binder tree ---
-
-    private RenderFragment RenderOnlineTree(OnlineSectionNode section, int depth) => __builder =>
-    {
-        var paddingLeft = $"{1 + depth * 0.75}rem";
-        var pagePaddingLeft = $"{1.75 + depth * 0.75}rem";
-        var expanded = expandedOnlineSections.Contains(section.Id);
-
-        <div class="nav-section" style="padding-left: @paddingLeft;">
-            <button class="nav-section-toggle" @onclick="() => Toggle(expandedOnlineSections, section.Id)">
-                <span class="toggle-icon">@(expanded ? "▾" : "▸")</span>
-                <span class="nav-section-title"><FolderIcon />@section.Name</span>
-                <span class="nav-section-count">@section.TotalPages</span>
-            </button>
-        </div>
-
-        @if (expanded)
-        {
-            <div class="nav-item" style="padding-left: @pagePaddingLeft;">
-                <NavLink class="nav-link" href="@($"{OnlineBase}/section/{section.Id}")" Match="NavLinkMatch.All">
-                    <em>Contents</em>
-                </NavLink>
-            </div>
-
-            @foreach (var child in section.Children)
-            {
-                @RenderOnlineTree(child, depth + 1)
-            }
-
-            @foreach (var pg in section.Pages)
-            {
-                <div class="nav-item" style="padding-left: @pagePaddingLeft;">
-                    <NavLink class="nav-link" href="@($"{OnlineBase}/page/{pg.Id}")">@pg.Title</NavLink>
-                </div>
-            }
-
-            <div class="nav-item" style="padding-left: @pagePaddingLeft;">
-                <NavLink class="nav-link nav-link-new" href="@OnlineNewPageHref(section.Id)" Match="NavLinkMatch.All">
-                    + New page
-                </NavLink>
-            </div>
-        }
-    };
-
-    // --- Shared category tree (SOP + Document modules) ---
-
-    private void Toggle(HashSet<int> expanded, int id)
-    {
-        if (!expanded.Remove(id))
-            expanded.Add(id);
-    }
-
-    private static int CountDocs<TCat>(TCat cat, Func<TCat, IEnumerable<TCat>> children, Func<TCat, int> ownCount)
-    {
-        int count = ownCount(cat);
-        foreach (var child in children(cat))
-            count += CountDocs(child, children, ownCount);
-        return count;
-    }
-
-    private RenderFragment RenderTree<TCat>(TCat category, int depth, string prefix, CategoryType type,
-        Dictionary<int, UserPreference> prefs, HashSet<int> expanded,
-        Func<TCat, IEnumerable<TCat>> children, Func<TCat, IEnumerable<(int Id, string Title)>> docs,
-        Func<TCat, int> ownCount) where TCat : ICategoryNode => __builder =>
-    {
-        var paddingLeft = $"{1 + depth * 0.75}rem";
-        var docPaddingLeft = $"{1.75 + depth * 0.75}rem";
-        var totalCount = CountDocs(category, children, ownCount);
-
-        <div class="nav-section" style="padding-left: @paddingLeft;"
-             @oncontextmenu="(e) => MenuState.Show(e.ClientX, e.ClientY, category.Id, category.Name, IsFavorited(prefs, category.Id), IsPinned(prefs, category.Id), GetColor(prefs, category.Id), type)"
-             @oncontextmenu:preventDefault="true">
-            <button class="nav-section-toggle" @onclick="() => Toggle(expanded, category.Id)">
-                <span class="toggle-icon">@(expanded.Contains(category.Id) ? "▾" : "▸")</span>
-                <span class="nav-section-title"><FolderIcon Color="@GetColor(prefs, category.Id)" />@category.Name@if (IsPinned(prefs, category.Id)) { <span class="pin-icon" title="Pinned">&#128204;</span> }</span>
-                <span class="nav-section-count">@totalCount</span>
-            </button>
-        </div>
-
-        @if (expanded.Contains(category.Id))
-        {
-            @foreach (var child in children(category).OrderByDescending(c => IsPinned(prefs, c.Id)).ThenBy(c => c.Name))
-            {
-                @RenderTree(child, depth + 1, prefix, type, prefs, expanded, children, docs, ownCount)
-            }
-
-            @foreach (var doc in docs(category))
-            {
-                <div class="nav-item" style="padding-left: @docPaddingLeft;">
-                    <NavLink class="nav-link" href="@($"{prefix}/{doc.Id}")">
-                        @doc.Title
-                    </NavLink>
-                </div>
-            }
-
-            <div class="nav-item" style="padding-left: @docPaddingLeft;">
-                <NavLink class="nav-link nav-link-new" href="@($"{prefix}/upload?categoryId={category.Id}")">
-                    + Upload
-                </NavLink>
-            </div>
-        }
-    };
-
-    // --- Shared favorites links (categories then documents) ---
-
-    private IEnumerable<(int Id, string Title, string Hint)> SopFavoriteDocLinks
-        => sopFavoriteDocuments.Select(d => (d.Id, d.Title, d.Category.Name));
-    private IEnumerable<(int Id, string Title, string Hint)> DocFavoriteDocLinks
-        => docFavoriteDocuments.Select(d => (d.Id, d.Title, d.Category.Name));
-
-    private RenderFragment FavoriteLinks(IEnumerable<ICategoryNode> cats,
-        IEnumerable<(int Id, string Title, string Hint)> docs, string prefix,
-        Dictionary<int, UserPreference> prefs) => __builder =>
-    {
-        @foreach (var cat in cats)
-        {
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="@($"{prefix}/category/{cat.Id}")">
-                    <FolderIcon Color="@GetColor(prefs, cat.Id)" />@cat.Name
-                    <span class="nav-category-hint">folder</span>
-                </NavLink>
-            </div>
-        }
-        @foreach (var doc in docs)
-        {
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="@($"{prefix}/{doc.Id}")">
-                    @doc.Title
-                    <span class="nav-category-hint">@doc.Hint</span>
-                </NavLink>
-            </div>
-        }
-    };
-
-    // --- Search ---
-
-    /// <summary>Whether the main view is currently showing search results.</summary>
-    private bool IsOnResults => Nav.Uri.Contains("/search", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>
-    /// Put the current query's results in the main view. Replaces rather than pushes, so typing
-    /// a word does not leave a history entry per keystroke to back out through.
-    /// </summary>
-    private static string QueryFromUrl(string uri)
-    {
-        try
-        {
-            var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri(uri).Query);
-            return query.TryGetValue("q", out var q) ? q.ToString() : string.Empty;
-        }
-        catch (UriFormatException) { return string.Empty; }
-    }
-
-    private void ShowResults()
-    {
-        if (string.IsNullOrWhiteSpace(searchQuery)) return;
-        Nav.NavigateTo($"/search?q={Uri.EscapeDataString(searchQuery)}&from={DataKey}", replace: IsOnResults);
-    }
-
-    /// <summary>Enter commits immediately rather than waiting out the debounce.</summary>
+    /// <summary>Enter shows results at once rather than waiting out the pause.</summary>
     private void OnSearchKeyUp(KeyboardEventArgs e)
     {
         if (e.Key != "Enter") return;
@@ -694,33 +71,34 @@
     }
 
     /// <summary>
-    /// Runs after every edit to the box, via @bind:after. Deliberately not tied to keyup: the
-    /// browser's built-in clear button, pasting with the mouse, and drag-and-drop all change the
-    /// value without ever producing a keystroke.
+    /// Runs after every change to the box (typing, pasting, the clear button). Results follow a
+    /// short pause; emptying the box on the results page goes back to the area's start page.
     /// </summary>
     private void OnSearchChanged()
     {
         debounceTimer?.Stop();
         debounceTimer?.Dispose();
-
-        if (string.IsNullOrWhiteSpace(searchQuery))
+        if (!Vm.HasQuery)
         {
-            // Clearing the box leaves the results behind and returns you to where you browse.
-            if (IsOnResults) Nav.NavigateTo(homeHref, replace: true);
+            if (SidebarViewModel.IsResults(Nav.Uri)) Nav.NavigateTo(Vm.HomeHref, replace: true);
             return;
         }
-
-        debounceTimer = new System.Timers.Timer(300);
-        debounceTimer.Elapsed += (_, _) =>
-        {
-            debounceTimer?.Stop();
-            _ = InvokeAsync(() =>
-            {
-                ShowResults();
-                StateHasChanged();
-            });
-        };
-        debounceTimer.AutoReset = false;
+        debounceTimer = new System.Timers.Timer(300) { AutoReset = false };
+        debounceTimer.Elapsed += (_, _) => _ = InvokeAsync(ShowResults);
         debounceTimer.Start();
+    }
+
+    // Typing a word replaces the results rather than leaving a history entry per keystroke.
+    private void ShowResults()
+    {
+        if (Vm.HasQuery) Nav.NavigateTo(Vm.ResultsHref, replace: SidebarViewModel.IsResults(Nav.Uri));
+    }
+
+    public void Dispose()
+    {
+        debounceTimer?.Stop();
+        debounceTimer?.Dispose();
+        Nav.LocationChanged -= OnLocationChanged;
+        Selection.Changed -= OnSelectionChanged;
     }
 }

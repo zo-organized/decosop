@@ -2228,3 +2228,148 @@ html {
 @media print {
     .list-panel { display: none !important; }
 }
+
+/* ---- DecoLibrary: section tree (left), section contents (middle) ---- */
+.section-tree { margin-top: 0.35rem; }
+
+.section-tree-list {
+    list-style: none;
+    margin: 0;
+    padding: 0 0.5rem 0.75rem;
+}
+
+.section-row {
+    display: flex;
+    align-items: center;
+    padding-left: calc(var(--depth, 0) * 0.85rem);
+    border-radius: 4px;
+}
+
+.section-row.selected { background: rgba(255,255,255,0.22); }
+.section-row:hover { background: rgba(255,255,255,0.1); }
+
+.section-toggle {
+    flex: 0 0 1.4rem;
+    width: 1.4rem;
+    height: 1.6rem;
+    background: none;
+    border: none;
+    color: rgba(255,255,255,0.75);
+    font-size: 0.75rem;
+    padding: 0;
+    border-radius: 3px;
+    cursor: pointer;
+}
+
+.section-link {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.3rem 0.35rem;
+    color: #e3e3e3;
+    font-size: 0.85rem;
+    text-decoration: none;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    border-radius: 3px;
+}
+
+.section-row.selected .section-link { color: white; font-weight: 600; }
+.section-link:hover { color: white; }
+
+.section-panel .list-panel-title,
+.list-panel h2.list-panel-title {
+    font-size: 0.9rem;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+}
+
+.section-group-toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    width: 100%;
+    background: #eef2f8;
+    border: none;
+    border-top: 1px solid #dde3ec;
+    padding: 0.35rem 0.75rem;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #3d4f66;
+    text-align: left;
+    cursor: pointer;
+}
+
+.section-group-count { margin-left: auto; font-weight: 400; color: #7a8899; }
+
+.list-group-head {
+    margin: 0;
+    padding: 0.4rem 0.75rem 0.15rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #5b6b80;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+
+.section-panel .list-panel-items li { align-items: center; }
+
+.item-action {
+    flex-shrink: 0;
+    margin-right: 0.4rem;
+    padding: 0.15rem 0.45rem;
+    border: 1px solid #b9c7da;
+    border-radius: 4px;
+    background: white;
+    color: #0d47a1;
+    font-size: 0.72rem;
+    white-space: nowrap;
+    text-decoration: none;
+}
+
+.item-action:hover { background: #e3ecf8; }
+
+.type-badge {
+    display: inline-block;
+    padding: 0 0.35rem;
+    border-radius: 3px;
+    font-size: 0.68rem;
+    font-weight: 600;
+    background: #e9ecef;
+    color: #495057;
+}
+
+.type-officialsop { background: #1565c0; color: white; }
+.type-prepilotsop { background: #fff3cd; color: #664d03; }
+.type-sopawaitingreview { background: #ffe5d0; color: #8a3b00; }
+.type-docpage { background: #6f42c1; color: white; }
+.type-workbook { background: #1d6f42; color: white; }
+.type-wordfile { background: #2b579a; color: white; }
+.type-pdf { background: #b02a37; color: white; }
+
+.library-section-hint { padding: 2rem 0.5rem; }
+
+/* Visible keyboard focus everywhere in the three columns. */
+.section-tree a:focus-visible,
+.section-tree button:focus-visible,
+.mode-toggle a:focus-visible,
+.list-panel a:focus-visible,
+.list-panel button:focus-visible,
+.app-header a:focus-visible,
+.app-header button:focus-visible,
+.sidebar-search input:focus-visible,
+.sidebar .nav-link:focus-visible,
+.sidebar-footer a:focus-visible {
+    outline: 3px solid #ffbf47;
+    outline-offset: 1px;
+    border-radius: 3px;
+}
+
+.list-item-remove:focus-visible { visibility: visible; }
+
+a.mode-toggle-btn { text-align: center; text-decoration: none; }

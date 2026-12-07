@@ -1,0 +1,98 @@
+@using DecoSOP.Services
+@inject SectionContentsViewModel Vm
+@inject LibrarySelection Selection
+@inject SyncNotificationService Sync
+@inject NavigationManager Nav
+@implements IDisposable
+
+@* Middle column: everything in the selected section, Binder pages and synced files together,
+   with subsections as groups. A title opens the item on the right; the button beside it is the
+   item's main action (spec §7.2). *@
+<aside class="list-panel section-panel" aria-label="@($"Contents of {Vm.Title}")">
+    <div class="list-panel-head">
+        <h2 class="list-panel-title"><FolderIcon />@Vm.Title</h2>
+    </div>
+
+    @if (Vm.IsLoading)
+    {
+        <div class="list-panel-empty">Loading…</div>
+    }
+    else
+    {
+        @foreach (var group in Vm.Groups)
+        {
+            @if (!group.IsSelected)
+            {
+                <button type="button" class="section-group-toggle" aria-expanded="@(group.Collapsed ? "false" : "true")"
+                        @onclick="() => Vm.ToggleGroup(group.Path)">
+                    <span aria-hidden="true">@(group.Collapsed ? "▸" : "▾")</span> @group.Label
+                    <span class="section-group-count">@group.Items.Count</span>
+                </button>
+            }
+            @if (!group.Collapsed)
+            {
+                @if (group.Items.Count == 0)
+                {
+                    @if (group.IsSelected)
+                    {
+                        <div class="list-panel-empty">Nothing in this section itself.</div>
+                    }
+                }
+                else
+                {
+                    <ul class="list-panel-items">
+                        @foreach (var item in group.Items)
+                        {
+                            var open = SectionContentsViewModel.IsOpen(item, Nav.Uri);
+                            <li class="@(open ? "active" : "")">
+                                <a href="@item.Href" class="list-item-link" aria-current="@(open ? "page" : null)">
+                                    <span class="list-item-title">@item.Title</span>
+                                    <span class="list-item-meta">
+                                        <span class="type-badge type-@item.Type.ToString().ToLowerInvariant()">@item.TypeLabel</span>
+                                    </span>
+                                </a>
+                                @if (item.Primary is { } action)
+                                {
+                                    <a href="@action.Href" class="item-action" title="@($"{action.Label}: {item.Title}")"
+                                       aria-label="@($"{action.Label}: {item.Title}")">@action.Label</a>
+                                }
+                            </li>
+                        }
+                    </ul>
+                }
+            }
+        }
+    }
+</aside>
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        Selection.Changed += OnSelectionChanged;
+        Sync.OnReconciled += OnLibraryChanged;
+        Nav.LocationChanged += OnLocationChanged;
+        await Vm.LoadAsync();
+    }
+
+    private void OnSelectionChanged() => InvokeAsync(async () =>
+    {
+        await Vm.LoadAsync();
+        StateHasChanged();
+    });
+
+    private Task OnLibraryChanged(SyncScope _) => InvokeAsync(async () =>
+    {
+        await Vm.LoadAsync(reload: true);
+        StateHasChanged();
+    });
+
+    // The highlight follows the item open on the right.
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Selection.Changed -= OnSelectionChanged;
+        Sync.OnReconciled -= OnLibraryChanged;
+        Nav.LocationChanged -= OnLocationChanged;
+    }
+}

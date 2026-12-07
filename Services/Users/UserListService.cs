@@ -1,6 +1,10 @@
+using Core.Application.Messaging;
+using DecoSOP.Components.Library;
 using DecoSOP.Data;
 using DecoSOP.Models;
 using DecoSOP.Services.Library;
+using Library.Application.Queries.GetItemDestinations;
+using Library.Domain;
 using Microsoft.EntityFrameworkCore;
 
 namespace DecoSOP.Services.Users;
@@ -8,7 +12,10 @@ namespace DecoSOP.Services.Users;
 /// <summary>A list as the header shows it.</summary>
 public sealed record ListSummary(string Key, string Name, int Count, bool IsBuiltIn);
 
-/// <summary>One thing on a list, resolved to something that can be shown and linked to.</summary>
+/// <summary>
+/// One thing on a list, resolved to something that can be shown and linked to. <see cref="Where"/>
+/// is the section it is in, with its area ("SOPs / Surgery / Forms"); lists are grouped by it.
+/// </summary>
 public sealed record ListEntry(string EntityType, int EntityId, string Title, string? Where, string Href, string Badge)
 {
     /// <summary>The file or page was deleted after it was added; it can only be removed from the list.</summary>
@@ -37,13 +44,15 @@ public class UserListService
     private readonly DataCacheService _cache;
     private readonly ClientIdentityService _identity;
     private readonly ContextMenuState _menuState;
-    private readonly OfficialCopyLookup _sops;
+    private readonly IQueryHandler<GetItemDestinationsQuery, IReadOnlyDictionary<ItemLocator, ItemTarget>> _destinations;
+    private readonly LibraryLinks _links;
 
     public UserListService(IDbContextFactory<AppDbContext> dbFactory, IDbContextFactory<OnlineDbContext> onlineFactory,
         UserPreferenceService prefs, DataCacheService cache, ClientIdentityService identity, ContextMenuState menuState,
-        OfficialCopyLookup sops)
+        IQueryHandler<GetItemDestinationsQuery, IReadOnlyDictionary<ItemLocator, ItemTarget>> destinations, LibraryLinks links)
     {
-        _sops = sops;
+        _destinations = destinations;
+        _links = links;
         _dbFactory = dbFactory;
         _onlineFactory = onlineFactory;
         _prefs = prefs;
@@ -228,32 +237,50 @@ public class UserListService
     }
 
     /// <summary>Looks every reference up in its own table, keeping the given order.</summary>
+    /// <summary>
+    /// Resolves list entries in a fixed number of reads. Every entry opens where browsing would
+    /// open it (the Library's destination rule, spec §6.2): an Official SOP's Word file opens its
+    /// page, an unaccepted working copy opens its Word original. A folder selects its section.
+    /// </summary>
     private async Task<List<ListEntry>> ResolveAsync(AppDbContext db, List<(string Type, int Id)> refs)
     {
         List<int> Ids(string type) => refs.Where(r => r.Type == type).Select(r => r.Id).ToList();
         var found = new Dictionary<(string, int), ListEntry>();
+        var locators = new Dictionary<(string, int), ItemLocator>();
+        if (refs.Count == 0) return [];
+
+        var sopFolders = FolderPaths.Build(await db.SopCategories.AsNoTracking()
+            .Select(c => new FolderPaths.Row(c.Id, c.ParentId, c.Name)).ToListAsync());
+        var docFolders = FolderPaths.Build(await db.DocumentCategories.AsNoTracking()
+            .Select(c => new FolderPaths.Row(c.Id, c.ParentId, c.Name)).ToListAsync());
 
         var sopIds = Ids(ListEntity.SopFile);
         foreach (var f in await db.SopFiles.AsNoTracking().Where(f => sopIds.Contains(f.Id))
-                     .Select(f => new { f.Id, f.Title, f.FileName, Where = f.Category.Name }).ToListAsync())
-            found[(ListEntity.SopFile, f.Id)] = new(ListEntity.SopFile, f.Id, f.Title, f.Where, $"/sops/{f.Id}",
-                SopFileService.GetFileExtension(f.FileName));
+                     .Select(f => new { f.Id, f.Title, f.FileName, f.CategoryId }).ToListAsync())
+        {
+            found[(ListEntity.SopFile, f.Id)] = new(ListEntity.SopFile, f.Id, f.Title,
+                Where(LibraryArea.Sops, sopFolders.GetValueOrDefault(f.CategoryId)), "", SopFileService.GetFileExtension(f.FileName));
+            locators[(ListEntity.SopFile, f.Id)] = new(LibraryArea.Sops, new ItemRef(ItemOrigin.SyncedFile, f.Id));
+        }
 
         var docIds = Ids(ListEntity.OfficeDocument);
         foreach (var d in await db.OfficeDocuments.AsNoTracking().Where(d => docIds.Contains(d.Id))
-                     .Select(d => new { d.Id, d.Title, d.FileName, Where = d.Category.Name }).ToListAsync())
-            found[(ListEntity.OfficeDocument, d.Id)] = new(ListEntity.OfficeDocument, d.Id, d.Title, d.Where, $"/documents/{d.Id}",
-                SopFileService.GetFileExtension(d.FileName));
+                     .Select(d => new { d.Id, d.Title, d.FileName, d.CategoryId }).ToListAsync())
+        {
+            found[(ListEntity.OfficeDocument, d.Id)] = new(ListEntity.OfficeDocument, d.Id, d.Title,
+                Where(LibraryArea.Docs, docFolders.GetValueOrDefault(d.CategoryId)), "", SopFileService.GetFileExtension(d.FileName));
+            locators[(ListEntity.OfficeDocument, d.Id)] = new(LibraryArea.Docs, new ItemRef(ItemOrigin.SyncedFile, d.Id));
+        }
 
-        var sopCatIds = Ids(ListEntity.SopCategory);
-        foreach (var c in await db.SopCategories.AsNoTracking().Where(c => sopCatIds.Contains(c.Id))
-                     .Select(c => new { c.Id, c.Name }).ToListAsync())
-            found[(ListEntity.SopCategory, c.Id)] = new(ListEntity.SopCategory, c.Id, c.Name, "SOPs", $"/sops/category/{c.Id}", "FOLDER");
-
-        var docCatIds = Ids(ListEntity.DocumentCategory);
-        foreach (var c in await db.DocumentCategories.AsNoTracking().Where(c => docCatIds.Contains(c.Id))
-                     .Select(c => new { c.Id, c.Name }).ToListAsync())
-            found[(ListEntity.DocumentCategory, c.Id)] = new(ListEntity.DocumentCategory, c.Id, c.Name, "Documents", $"/documents/category/{c.Id}", "FOLDER");
+        foreach (var (type, area, folders) in new[]
+                 {
+                     (ListEntity.SopCategory, LibraryArea.Sops, sopFolders),
+                     (ListEntity.DocumentCategory, LibraryArea.Docs, docFolders),
+                 })
+            foreach (var id in Ids(type))
+                if (folders.TryGetValue(id, out var path))
+                    found[(type, id)] = new(type, id, path.Name, Where(area, path.Parent),
+                        LibraryLinks.SectionHref(new SectionKey(area, path)), "FOLDER");
 
         var pageIds = Ids(ListEntity.OnlinePage);
         if (pageIds.Count > 0)
@@ -261,23 +288,31 @@ public class UserListService
             await using var online = await _onlineFactory.CreateDbContextAsync();
             var pages = await online.Pages.AsNoTracking().Where(p => pageIds.Contains(p.Id) && p.DeletedAt == null)
                 .Select(p => new { p.Id, p.Title, p.Module, p.SectionId }).ToListAsync();
-            var sectionIds = pages.Where(p => p.SectionId != null).Select(p => p.SectionId!.Value).Distinct().ToList();
-            var sections = await online.Sections.AsNoTracking().Where(s => sectionIds.Contains(s.Id))
-                .ToDictionaryAsync(s => s.Id, s => s.Name);
-            // A page that is an unaccepted working copy opens its Word original instead (spec §6.1).
-            var workingCopies = (await _sops.SopsForPagesAsync(pageIds)).Values.Where(s => s.IsWorkingCopy)
-                .ToDictionary(s => s.PageId, s => s.SourceCatalogId);
+            var sections = FolderPaths.Build(await online.Sections.AsNoTracking()
+                .Select(s => new FolderPaths.Row(s.Id, s.ParentId, s.Name)).ToListAsync());
             foreach (var p in pages)
+            {
+                var area = p.Module == OnlineModule.Doc ? LibraryArea.Docs : LibraryArea.Sops;
                 found[(ListEntity.OnlinePage, p.Id)] = new(ListEntity.OnlinePage, p.Id, p.Title,
-                    p.SectionId is int sid && sections.TryGetValue(sid, out var name) ? name : null,
-                    workingCopies.TryGetValue(p.Id, out var src)
-                        ? (src is int c ? $"/sops/{c}" : "/review-imports")
-                        : $"/online/{OnlineModule.RouteSegment(p.Module)}/page/{p.Id}", "ONLINE");
+                    Where(area, p.SectionId is int sid ? sections.GetValueOrDefault(sid) : SectionPath.Root), "", "ONLINE");
+                locators[(ListEntity.OnlinePage, p.Id)] = new(area, new ItemRef(ItemOrigin.BinderPage, p.Id));
+            }
         }
+
+        var destinations = await _destinations.HandleAsync(new GetItemDestinationsQuery(locators.Values.ToList()));
+        foreach (var (key, locator) in locators)
+            found[key] = found[key] with { Href = _links.Href(destinations[locator]) };
 
         return refs.Select(r => found.TryGetValue(r, out var e)
                 ? e
                 : new ListEntry(r.Type, r.Id, "(no longer available)", null, "", ""))
             .ToList();
+    }
+
+    /// <summary>"SOPs / Surgery / Forms": the area, then the section path.</summary>
+    private static string Where(LibraryArea area, SectionPath? path)
+    {
+        var areaName = area == LibraryArea.Docs ? "Docs" : "SOPs";
+        return path is null || path.IsRoot ? areaName : $"{areaName} / {path}";
     }
 }

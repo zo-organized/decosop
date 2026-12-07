@@ -1,0 +1,87 @@
+@using DecoSOP.Services
+@inject SectionTreeViewModel Vm
+@inject LibrarySelection Selection
+@inject SyncNotificationService Sync
+@inject ContextMenuState MenuState
+@implements IDisposable
+
+@* Left column: the area's sections (synced folders and Binder sections, merged by path).
+   A section name is a link that selects it; the arrow beside it opens or closes it. *@
+<nav class="section-tree" aria-label="@($"{SectionContentsViewModel.AreaName(Vm.Area)} sections")">
+    @if (Vm.IsLoading)
+    {
+        @for (var i = 0; i < 6; i++)
+        {
+            <div class="section-row"><div class="skeleton-line sidebar-skeleton" style="width:@(60 + i * 5)%;"></div></div>
+        }
+    }
+    else if (Vm.Rows is { Count: 0 })
+    {
+        <div class="px-3 py-2 text-muted small">No sections yet.</div>
+    }
+    else
+    {
+        <ul class="section-tree-list">
+            @foreach (var row in Vm.Rows)
+            {
+                <li class="section-row @(row.Selected ? "selected" : "")" style="--depth:@row.Depth"
+                    @oncontextmenu="e => ShowMenu(e, row)" @oncontextmenu:preventDefault="row.Node.CatalogFolderId is not null">
+                    @if (row.HasChildren)
+                    {
+                        <button type="button" class="section-toggle" aria-expanded="@(row.Expanded ? "true" : "false")"
+                                aria-label="@($"{(row.Expanded ? "Close" : "Open")} {row.Node.Name}")"
+                                @onclick="() => Vm.Toggle(row.Node.Path)">@(row.Expanded ? "▾" : "▸")</button>
+                    }
+                    else
+                    {
+                        <span class="section-toggle" aria-hidden="true"></span>
+                    }
+                    <a class="section-link" href="@row.Href" aria-current="@(row.Selected ? "page" : null)">
+                        <FolderIcon Color="@row.Look.Color" />@row.Node.Name
+                        @if (row.Look.Pinned) { <span class="pin-icon" title="Pinned">&#128204;</span> }
+                    </a>
+                </li>
+            }
+        </ul>
+    }
+</nav>
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        Selection.Changed += OnSelectionChanged;
+        Sync.OnReconciled += OnLibraryChanged;
+        MenuState.OnCategoryModified += OnFoldersChanged;
+        await Vm.LoadAsync();
+    }
+
+    private void OnSelectionChanged() => InvokeAsync(async () =>
+    {
+        await Vm.LoadAsync();
+        StateHasChanged();
+    });
+
+    // Folders synced or Binder sections changed: reload the tree.
+    private Task OnLibraryChanged(SyncScope _) => OnFoldersChanged();
+
+    private Task OnFoldersChanged() => InvokeAsync(async () =>
+    {
+        await Vm.LoadAsync(reload: true);
+        StateHasChanged();
+    });
+
+    // Pins, colours and Favorites belong to synced folders, so only those have the menu.
+    private void ShowMenu(MouseEventArgs e, SectionTreeRow row)
+    {
+        if (row.Node.CatalogFolderId is not int id) return;
+        MenuState.Show(e.ClientX, e.ClientY, id, row.Node.Name, row.Look.Favorited, row.Look.Pinned, row.Look.Color,
+            Vm.Area == LibraryArea.Docs ? CategoryType.Document : CategoryType.Sop);
+    }
+
+    public void Dispose()
+    {
+        Selection.Changed -= OnSelectionChanged;
+        Sync.OnReconciled -= OnLibraryChanged;
+        MenuState.OnCategoryModified -= OnFoldersChanged;
+    }
+}

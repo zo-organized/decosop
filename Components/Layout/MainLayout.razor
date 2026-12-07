@@ -1,9 +1,13 @@
 @inherits LayoutComponentBase
 @using DecoSOP.Components.Shared
 @inject LayoutState Layout
+@inject LibrarySelection Selection
+@inject NavigationManager Nav
 @implements IDisposable
 
-@* Unpinned, the menu tucks away to a thin strip on the left and slides out when pointed at. *@
+@* Three columns (spec §7.1): sections on the left, the selected section's contents (or an open
+   list) in the middle, the page or file on the right. Unpinned, the left column tucks away to a
+   thin strip and slides out when pointed at. *@
 <div class="page @(Layout.SidebarPinned ? "" : "sidebar-unpinned")">
     <div class="sidebar" id="app-sidebar">
         <NavMenu />
@@ -17,6 +21,10 @@
             @if (Layout.OpenList is string listKey)
             {
                 <ListPanel Key="@listKey" />
+            }
+            else if (Selection.Section is not null)
+            {
+                <SectionContentsColumn />
             }
             <article class="content px-4">
                 <ErrorBoundary @ref="errorBoundary">
@@ -47,14 +55,28 @@
 @code {
     private ErrorBoundary? errorBoundary;
 
-    protected override void OnInitialized() => Layout.Changed += OnLayoutChanged;
+    protected override void OnInitialized()
+    {
+        Selection.Follow(Nav.Uri);
+        Layout.Changed += OnLayoutChanged;
+        Selection.Changed += OnLayoutChanged;
+        Nav.LocationChanged += OnLocationChanged;
+    }
 
     private void OnLayoutChanged() => InvokeAsync(StateHasChanged);
+
+    // The selected section follows the URL (see LibrarySelection).
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => Selection.Follow(e.Location);
 
     private void Recover()
     {
         errorBoundary?.Recover();
     }
 
-    public void Dispose() => Layout.Changed -= OnLayoutChanged;
+    public void Dispose()
+    {
+        Layout.Changed -= OnLayoutChanged;
+        Selection.Changed -= OnLayoutChanged;
+        Nav.LocationChanged -= OnLocationChanged;
+    }
 }

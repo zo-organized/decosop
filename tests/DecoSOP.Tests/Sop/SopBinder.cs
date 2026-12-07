@@ -21,6 +21,11 @@ using Sop.Application.Commands.SaveSopPage;
 using Sop.Application.Queries;
 using Sop.Application.Queries.GetOfficialCopies;
 using Sop.Application.Queries.GetSopsForPages;
+using Sop.Application.Queries.GetSopsForSources;
+using DecoSOP.Components.Library;
+using Library.Application.Queries.GetItemDestinations;
+using Library.Application.Queries.GetSectionContents;
+using Library.Application.Queries.GetSectionTree;
 using SopDi = Sop.Infrastructure.DependencyInjection;
 
 namespace DecoSOP.Tests.Sop;
@@ -71,6 +76,16 @@ internal sealed class SopBinder : IDisposable
     public OfficialCopyLookup Lookup => new(new GetOfficialCopiesQueryHandler(Reader), SopsForPages);
     public OnlineBinderService Binder => new(Online, new SyncNotificationService());
 
+    // ---- the Library module, wired like the app ----
+    public string DocsRoot => Path.Combine(Dir, "Docs");
+    public SopStandingsReader Standings => new(SopsForPages, new GetSopsForSourcesQueryHandler(Reader));
+    public CatalogLibrary LibraryCatalog => new(CatalogDb);
+    public BinderLibrarySections LibraryBinder => new(Online);
+    public GetSectionTreeQueryHandler SectionTree => new(LibraryCatalog, LibraryBinder);
+    public GetSectionContentsQueryHandler SectionContents => new(LibraryCatalog, LibraryBinder, Standings);
+    public GetItemDestinationsQueryHandler Destinations => new(Standings);
+    public LibraryLinks Links => new(new OfficeLinkSettings(null, Root, null, DocsRoot));
+
     public ClientIdentityService Identity(int? userId = null)
     {
         var http = new DefaultHttpContext();
@@ -92,7 +107,7 @@ internal sealed class SopBinder : IDisposable
         var db = CatalogDb.CreateDbContext();
         var prefs = new UserPreferenceService(db, identity);
         var cache = new DataCacheService(new SopFileService(db), new DocumentService(db), prefs, db);
-        return new UserListService(CatalogDb, Online, prefs, cache, identity, new ContextMenuState(), Lookup);
+        return new UserListService(CatalogDb, Online, prefs, cache, identity, new ContextMenuState(), Destinations, Links);
     }
 
     // ---- seeding ----
