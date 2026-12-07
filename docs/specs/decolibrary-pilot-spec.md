@@ -1,6 +1,6 @@
 # DecoLibrary pilot — release spec
 
-**Status:** v5. v4 after three external reviews; v5 drops the legacy Favorites carry-over (D14) and matches imports by source file. Decisions D1–D14 settled; remaining items in §10.
+**Status:** v5. v4 after three external reviews; v5 drops the legacy Favorites carry-over (D14), matches imports by source file, writes down the pre-pilot page rule (D15) and the single-department import (§6.7). Decisions D1–D15 settled; remaining items in §10.
 **Date:** 2026-12-03
 **Based on:** `origin/main` at `b7c7f41` (Online Binder + users/lists from PR #3, catalog-sync fix from PR #4).
 **Installed today on DECO-HOST:** v2.2.3 (fix-only; no Binder).
@@ -45,6 +45,7 @@ The pilot is one department, in two stages (§8.4):
 | D11 | Existing **Docs** Binder pages stay available, and staff may create new ones. They are ordinary pages: history and "saved by", but no acceptance, official versions or report. |
 | D12 | Old list entries are **not rewritten** at acceptance. While an accepted SOP's Word file is still in the catalog, opening it (from a list or anywhere else) leads to the official page (§6.2). Favorites on renamed files may still be lost, as already accepted. |
 | D14 | **No legacy Favorites carry-over.** Favorites and lists are barely used yet, so nothing special keeps them working after an original is archived: the folder sync removes the archived file's Favorite as for any removed file, and an old To Review or custom-list entry shows as missing. Staff remove it and add the Binder page. Favorites and lists of Binder pages and of files that stay in place work as before. |
+| D15 | **Pre-pilot pages are read-only.** A Binder SOP page with no SOP record (written before the pilot, including earlier trial imports) can be read, and is labelled "Pre-pilot, not an official SOP". Editing and restoring an earlier version are refused; delete goes through Retire (which records the retirement); there is no way to adopt such a page as an official SOP. Re-import the Word original instead. |
 | D13 | Branches follow `docs/GIT-PROTOCOL.md`: work branches from `development` (fast-forwarded to `main` on 2026-12-03); pull requests target `development`. |
 
 ## 3. Terms
@@ -131,7 +132,7 @@ boundary is right.
 | Version metadata | `Version`, `Title`, `Html`, `SavedAt`. **No "saved by".** |
 | Write paths | Screens call the Binder service directly: the editor calls `CreatePageAsync` and `SavePageAsync` (including "save anyway" over a conflicting edit, and moving a page to another section); the page view calls `RestoreVersionAsync` and `DeletePageAsync`. Sections can only be deleted when empty. |
 | Schema upgrades | The app adds missing **tables** at startup (`SchemaUpgrader`), but **not new columns** on existing tables — those need their own upgrade step. The importer CLI calls `EnsureCreatedAsync` only, so it does not add new tables to an existing Binder database. |
-| Word import | CLI `DecoSOP.exe import-online "<folder>" [--module sop\|doc] [--db <path>] [--dry-run]`. Skips `!` folders, `TO FILE` / `TO GO THRU`, `tmp`, and `z` folders except `z CATALOGS` / `z QUICK REFS`. Skips a page whose title already exists in its section. Records **no link back** to the source file. |
+| Word import | CLI `DecoSOP.exe import-online "<folder>" [--module sop\|doc] [--db <path>] [--dry-run]` (as it was before the pilot; §6.7 for the pilot version). Skips `!` folders, `TO FILE` / `TO GO THRU`, `tmp`, and `z` folders except `z CATALOGS` / `z QUICK REFS`. Skips a page whose title already exists in its section. Records **no link back** to the source file. |
 | Users and lists | `AppUser` profiles chosen from a **Choose user** menu (no sign-in). Built-in lists **Favorites** and **To Review**, plus custom lists. List items reference `EntityType` + `EntityId` (`SopFile`, `OfficeDocument`, categories, `OnlinePage`). |
 | Layout | One left menu (folder tree, with the open folder's pages under "Contents"). A middle column appears only when a list is open. |
 | Open in Office | `ms-word:` / `ms-excel:` links built from an open-base setting. The server is set to "Local path (same machine only)", which does not work from staff PCs. |
@@ -170,6 +171,10 @@ States:
   the chosen profile only records who did. A named reviewer owns it during the pilot (§10). An
   enforceable restriction needs real sign-in (§9).
 
+- **Pre-pilot pages (D15):** a Binder SOP page with no SOP record, including pages from earlier
+  trial imports, is readable and labelled **"Pre-pilot, not an official SOP"**. Edit and restore
+  are refused with that reason; delete goes through **Retire**, like any SOP; there is no adopt
+  feature.
 - **Binder-only SOPs** (written directly in the Binder, no Word original): the first save creates
   the SOP record directly as **Official**, records official version 1, and puts it on the report
   as **New in Binder**. It never passes through Imported or Flagged.
@@ -300,6 +305,27 @@ title. Re-running it is safe:
   - its SOP is retired: skipped.
 - Each skip and its reason is in the import report.
 
+**Importing one department.** The source path is always taken under the **SOP root** (the folder
+the app syncs, `FolderSync:Sop:Root`), never under the folder being imported, so it matches the
+file catalog and a later import from the root sees the same files. The Binder folders are built
+from the SOP root too, so the department is kept as the top folder. The import folder must be
+inside `--sop-root`; a folder outside it is refused. An SOP import in which **no** file is in the
+file catalog is refused before anything is written (almost always a wrong `--sop-root` or
+`--catalog-db`). A single file missing from the catalog is still imported and shows as an
+exception in Review imports.
+
+Pilot import of one department, on DECO-HOST, with the data directory `C:\DecoSOP`. Preview with
+`--dry-run` first (it writes nothing and reports how many files the catalog matched), then run it
+without:
+
+```powershell
+C:\DecoSOP\DecoSOP.exe import-online "<SOP root>\<Department>" --sop-root "<SOP root>" --db C:\DecoSOP\decosop-online.db --catalog-db C:\DecoSOP\decosop.db --dry-run
+```
+
+`<SOP root>` is exactly the value of `FolderSync:Sop:Root` in `appsettings.Production.json`, and
+`<Department>` the pilot department's folder under it (§10). The CSV report is written beside
+`decosop-online.db`.
+
 ## 7. Library screens
 
 ### 7.1 OneNote-style layout
@@ -378,6 +404,9 @@ is renamed (D9).
 - Importer by source (§6.7): two distinct sources with the same title both import; re-running an
   unchanged source creates no duplicate; re-running a changed source never overwrites: an Imported
   SOP is flagged in Review imports with the reason, an Official one stays official.
+- Importing one department (§6.7): a department-folder import stores catalog-matching paths and
+  keeps the department folder; importing from the SOP root afterwards creates no duplicates; a
+  folder outside `--sop-root` is refused; an SOP import matching no catalog file is refused.
 - All existing tests, including the 19 folder-sync regressions, still pass.
 
 ### 8.3 Before installing on DECO-HOST
@@ -401,8 +430,9 @@ is renamed (D9).
 
 **Stage 1 — Ready to archive**
 
-1. **Pilot department** (small). Start fresh: import that department's current Word SOPs, check,
-   accept by section, staff use it.
+1. **Pilot department** (small). Start fresh: import that department's current Word SOPs with
+   the command in §6.7 (`--sop-root` set to the synced SOP root), check, accept by section, staff
+   use it.
 2. Stage 1 passes when checks 1–3 in §1 work for that department's staff on ordinary staff PCs.
 
 **Stage 2 — Archive and complete**

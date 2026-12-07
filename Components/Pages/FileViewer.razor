@@ -202,7 +202,9 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
-        // Decided by the stored catalog ID alone, so it works after the file has been archived.
+        // Decided by the stored catalog ID alone. While the Word file is in the catalog, every way
+        // to it (browsing, search, lists) leads to the Binder page. After archiving only a saved
+        // /sops/{id} address still arrives here; lists and Favorites no longer point at it (D14).
         officialCopy = IsSop ? await Sops.ForSourceAsync(Id) : null;
         if (officialCopy is not null)
         {

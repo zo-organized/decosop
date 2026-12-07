@@ -213,6 +213,105 @@ public sealed class SopUpgradeAndImportTests : IDisposable
         Assert.Single(await _b.Reader.GetOfficialVersionsAsync(official.SopId));   // no new official version
     }
 
+    /// <summary>The SOP root with two departments, synced into the catalog.</summary>
+    private async Task<(string Surgery, string Front)> TwoDepartmentsAsync()
+    {
+        var surgery = Path.Combine(_b.Root, "Surgery");
+        var front = Path.Combine(_b.Root, "Front desk");
+        Directory.CreateDirectory(Path.Combine(surgery, "Instruments"));
+        Directory.CreateDirectory(front);
+        await File.WriteAllBytesAsync(Path.Combine(surgery, "Sterilization.docx"), SopBinder.Docx("gloves"));
+        await File.WriteAllBytesAsync(Path.Combine(surgery, "Instruments", "Packs.docx"), SopBinder.Docx("packs"));
+        await File.WriteAllBytesAsync(Path.Combine(front, "Check-in.docx"), SopBinder.Docx("greet"));
+        await _b.SyncAsync();
+        return (surgery, front);
+    }
+
+    private Task<int> ImportFolderAsync(string folder, params string[] more)
+        => WordImporter.RunAsync(["import-online", folder, "--db", _b.OnlinePath, "--catalog-db", _b.CatalogPath, .. more]);
+
+    private async Task<string> SectionPathAsync(int pageId)
+    {
+        await using var db = _b.Online.CreateDbContext();
+        var names = new List<string>();
+        var sectionId = (await db.Pages.SingleAsync(p => p.Id == pageId)).SectionId;
+        while (sectionId is int id)
+        {
+            var s = await db.Sections.SingleAsync(x => x.Id == id);
+            names.Insert(0, s.Name);
+            sectionId = s.ParentId;
+        }
+        return string.Join("/", names);
+    }
+
+    [Fact]
+    public async Task ADepartmentImport_StoresCatalogPaths_AndKeepsTheDepartmentFolder()
+    {
+        var (surgery, _) = await TwoDepartmentsAsync();
+
+        Assert.Equal(0, await ImportFolderAsync(surgery, "--sop-root", _b.Root));
+
+        var records = await _b.Reader.GetByStatesAsync([SopState.Imported]);
+        Assert.Equal(["Surgery/Instruments/Packs.docx", "Surgery/Sterilization.docx"], records.Select(r => r.SourceRelativePath).Order());
+        foreach (var r in records)
+        {
+            Assert.Equal((await _b.CatalogFileAsync(r.SourceRelativePath!)).Id, r.SourceCatalogId);
+            Assert.Equal(SourceProblem.None, r.Exception);
+        }
+        var sterilization = records.Single(r => r.SourceRelativePath == "Surgery/Sterilization.docx");
+        var packs = records.Single(r => r.SourceRelativePath == "Surgery/Instruments/Packs.docx");
+        Assert.Equal("Surgery", await SectionPathAsync(sterilization.PageId));
+        Assert.Equal("Surgery/Instruments", await SectionPathAsync(packs.PageId));
+    }
+
+    [Fact]
+    public async Task ImportingFromTheSopRootAfterADepartment_CreatesNoDuplicates()
+    {
+        var (surgery, _) = await TwoDepartmentsAsync();
+        Assert.Equal(0, await ImportFolderAsync(surgery, "--sop-root", _b.Root));
+        var before = await _b.Reader.GetByStatesAsync([SopState.Imported]);
+
+        Assert.Equal(0, await ImportFolderAsync(_b.Root));
+
+        Assert.Equal(3, await _b.CountAsync("Pages"));
+        Assert.Equal(1, await _b.CountAsync("Sections", "Name = 'Surgery'"));
+        var after = await _b.Reader.GetByStatesAsync([SopState.Imported]);
+        Assert.Equal(3, after.Count);
+        foreach (var b in before)
+            Assert.Equal((b.SopId, b.PageId), after.Where(a => a.SourceRelativePath == b.SourceRelativePath).Select(a => (a.SopId, a.PageId)).Single());
+        Assert.Equal("Front desk", await SectionPathAsync(after.Single(a => a.SourceRelativePath == "Front desk/Check-in.docx").PageId));
+    }
+
+    [Fact]
+    public async Task AFolderOutsideTheSopRoot_IsRefused()
+    {
+        await TwoDepartmentsAsync();
+        await BinderDatabase.UpgradeAsync(_b.OnlinePath);
+        var outside = Path.Combine(Path.GetDirectoryName(_b.Root)!, "Elsewhere");
+        Directory.CreateDirectory(outside);
+        await File.WriteAllBytesAsync(Path.Combine(outside, "Stray.docx"), SopBinder.Docx("stray"));
+
+        Assert.Equal(1, await ImportFolderAsync(outside, "--sop-root", _b.Root));
+
+        Assert.Equal(0, await _b.CountAsync("Pages"));
+        Assert.Equal(0, await _b.CountAsync("SopRecords"));
+    }
+
+    [Fact]
+    public async Task AnSopImportThatMatchesNoCatalogFile_IsRefused()
+    {
+        // A department imported without --sop-root: its paths leave out the department, so
+        // nothing matches the catalog, and nothing may be written.
+        var (surgery, _) = await TwoDepartmentsAsync();
+        await BinderDatabase.UpgradeAsync(_b.OnlinePath);
+
+        Assert.Equal(1, await ImportFolderAsync(surgery));
+
+        Assert.Equal(0, await _b.CountAsync("Pages"));
+        Assert.Equal(0, await _b.CountAsync("Sections"));
+        Assert.Equal(0, await _b.CountAsync("SopRecords"));
+    }
+
     [Fact]
     public async Task ADocsImportCreatesNoSopRecords()
     {
