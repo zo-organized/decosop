@@ -9,6 +9,7 @@
 @inject ContextMenuState MenuState
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject DecoSOP.Services.Library.OfficialCopyLookup Sops
 @implements IDisposable
 
 @if (IsSop)
@@ -17,7 +18,18 @@
 }
 <PageTitle>@(document?.Title ?? Noun) - DecoSOP</PageTitle>
 
-@if (document is null)
+@if (officialCopy is not null)
+{
+    @* An Official SOP's Word original: readers are sent to the official page (spec §6.2). *@
+    <div class="home-container">
+        <div class="empty-state">
+            <p class="empty-state-title">This SOP now lives in the Binder</p>
+            <p class="text-muted small">The Word file is no longer the official copy.</p>
+            <p><a class="btn btn-sm btn-primary" href="@DecoSOP.Services.Library.OfficialCopyLookup.PageHref(officialCopy.PageId)">Open the official SOP</a></p>
+        </div>
+    </div>
+}
+else if (document is null)
 {
     <p>Loading...</p>
 }
@@ -152,6 +164,7 @@ else
     private string Prefix => IsSop ? "sops" : "documents";
 
     private IFileNode? document;
+    private Sop.Application.Queries.GetOfficialCopies.OfficialCopy? officialCopy;
     private string categoryPath = string.Empty;
     private bool isFavorited;
     private bool converting;
@@ -189,6 +202,15 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
+        // Decided by the stored catalog ID alone. While the Word file is in the catalog, every way
+        // to it (browsing, search, lists) leads to the Binder page. After archiving only a saved
+        // /sops/{id} address still arrives here; lists and Favorites no longer point at it (D14).
+        officialCopy = IsSop ? await Sops.ForSourceAsync(Id) : null;
+        if (officialCopy is not null)
+        {
+            document = null;
+            return;
+        }
         document = await LoadDocumentAsync();
         pdfLoaded = false;
         converting = false;

@@ -3,7 +3,11 @@
 @using DecoSOP.Models
 @using DecoSOP.Services
 @using DecoSOP.Services.Online
+@using DecoSOP.Services.Library
+@using Sop.Domain
 @inject OnlineBinderService Online
+@inject LibraryPageWriter Writer
+@inject OfficialCopyLookup Sops
 @inject NavigationManager Nav
 @inject ContextMenuState MenuState
 @inject IJSRuntime JS
@@ -28,6 +32,23 @@ else if (current is null)
         </div>
     </div>
 }
+else if (WorkingCopyHidden)
+{
+    @* Browsing, search and lists never open an unaccepted working copy (spec §6.1). *@
+    <div class="home-container">
+        <div class="empty-state">
+            <p class="empty-state-title">@current.Title is still being reviewed</p>
+            <p class="text-muted small">
+                Until it is accepted, the Word original is the official SOP.
+                @if (sop?.SourceCatalogId is int src)
+                {
+                    <a href="/sops/@src">Open the original</a>
+                }
+            </p>
+            <p class="small"><a href="/review-imports">Review imports</a></p>
+        </div>
+    </div>
+}
 else
 {
     <div class="home-container">
@@ -42,14 +63,21 @@ else
                     <span> / </span>
                     <a href="@Base/section/@crumb.Id">@crumb.Name</a>
                 }
-                <span class="text-muted small ms-2">updated @current.UpdatedAt.ToLocalTime().ToString("MMM d, yyyy h:mm tt")</span>
+                <span class="text-muted small ms-2">updated @current.UpdatedAt.ToLocalTime().ToString("MMM d, yyyy h:mm tt") by @(current.SavedBy ?? "unknown")</span>
+                @if (StatusLabel is not null)
+                {
+                    <span class="badge bg-secondary ms-2" title="@StatusTitle">@StatusLabel</span>
+                }
             </nav>
             <div class="sop-actions">
                 <ListMenuButton EntityType="@ListEntity.OnlinePage" EntityId="current.Id" />
-                <a class="btn btn-sm btn-primary" href="@Base/page/@current.Id/edit">Edit</a>
+                @if (CanEdit)
+                {
+                    <a class="btn btn-sm btn-primary" href="@Base/page/@current.Id/edit@(FromReview ? "?review=true" : "")">Edit</a>
+                }
                 <button class="btn btn-sm btn-outline-secondary" @onclick="Print">Print</button>
                 <button class="btn btn-sm btn-outline-secondary" @onclick="ToggleHistory">History</button>
-                <button class="btn btn-sm btn-outline-danger" @onclick="Delete">Delete</button>
+                <button class="btn btn-sm btn-outline-danger" @onclick="Delete">@(IsSopPage ? "Retire" : "Delete")</button>
             </div>
         </div>
 
@@ -72,8 +100,11 @@ else
                         @foreach (var v in versions)
                         {
                             <li>
-                                <span>Version @v.Version &middot; @v.SavedAt.ToLocalTime().ToString("MMM d, yyyy h:mm tt") &middot; “@v.Title”</span>
-                                <button class="btn btn-sm btn-link" @onclick="() => Restore(v)">Restore</button>
+                                <span>Version @v.Version &middot; @v.SavedAt.ToLocalTime().ToString("MMM d, yyyy h:mm tt") &middot; @(v.SavedBy ?? "unknown") &middot; “@v.Title”</span>
+                                @if (CanEdit)
+                                {
+                                    <button class="btn btn-sm btn-link" @onclick="() => Restore(v)">Restore</button>
+                                }
                             </li>
                         }
                     </ul>
@@ -91,7 +122,31 @@ else
 @code {
     [Parameter] public int Id { get; set; }
 
+    /// <summary>Opened from Review imports, the one place an unaccepted working copy may be seen.</summary>
+    [SupplyParameterFromQuery(Name = "review")] public bool FromReview { get; set; }
+
     private OnlinePage? current;
+    private Sop.Application.Queries.SopInfo? sop;
+
+    /// <summary>SOP rules apply: the page has an SOP record, or sits in the SOP area.</summary>
+    private bool IsSopPage => sop is not null || current?.Module == OnlineModule.Sop;
+    private bool IsPrePilot => sop is null && current?.Module == OnlineModule.Sop;
+    private bool WorkingCopyHidden => sop is { IsWorkingCopy: true } && !FromReview;
+
+    private bool CanEdit => !IsPrePilot && sop?.State is null or SopState.Official
+                            || sop?.State == SopState.Flagged && FromReview;
+
+    private string? StatusLabel => IsPrePilot ? "Pre-pilot, not an official SOP" : sop?.State switch
+    {
+        SopState.Official => "Official SOP",
+        SopState.Imported => "Imported, awaiting review",
+        SopState.Flagged => "Flagged, being fixed",
+        _ => null,
+    };
+
+    private string? StatusTitle => IsPrePilot
+        ? Sop.Application.SopMessages.PrePilot
+        : sop?.State == SopState.Official ? "Every save of this page is recorded as an official version." : null;
     private bool loaded;
     private List<(int Id, string Name)> crumbs = [];
     private bool showHistory;
@@ -115,6 +170,7 @@ else
     private async Task LoadAsync()
     {
         current = await Online.GetPageAsync(Id);
+        sop = current is null ? null : await Sops.SopForPageAsync(current.Id);
         crumbs = [];
         if (current?.SectionId is int sid)
         {
@@ -147,8 +203,15 @@ else
     {
         if (!await JS.InvokeAsync<bool>("confirm",
                 $"Restore version {v.Version}? The current content is kept as an earlier version, so this can be undone.")) return;
-        var result = await Online.RestoreVersionAsync(Id, v.Id);
-        message = result.Status == OnlineSaveStatus.Saved ? $"Version {v.Version} restored." : "That version could not be restored.";
+        try
+        {
+            var result = await Writer.RestoreAsync(Id, v.Id);
+            message = result.Status == OnlineSaveStatus.Saved ? $"Version {v.Version} restored." : "That version could not be restored.";
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            message = ex.Message;
+        }
         await LoadAsync();
     }
 
@@ -158,10 +221,20 @@ else
     private async Task Delete()
     {
         if (current is null) return;
-        if (!await JS.InvokeAsync<bool>("confirm", $"Delete \"{current.Title}\"?")) return;
+        var question = IsSopPage
+            ? $"Retire the SOP \"{current.Title}\"? It disappears from the Library; its official versions are kept."
+            : $"Delete \"{current.Title}\"?";
+        if (!await JS.InvokeAsync<bool>("confirm", question)) return;
         var back = current.SectionId is int sid ? $"{Base}/section/{sid}" : Base;
-        await Online.DeletePageAsync(current.Id);
-        Nav.NavigateTo(back);
+        try
+        {
+            await Writer.DeleteAsync(current.Id);
+            Nav.NavigateTo(back);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            message = ex.Message;
+        }
     }
 
     public void Dispose() => MenuState.OnCategoryModified -= OnModified;

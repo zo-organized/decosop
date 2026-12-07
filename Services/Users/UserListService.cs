@@ -1,5 +1,6 @@
 using DecoSOP.Data;
 using DecoSOP.Models;
+using DecoSOP.Services.Library;
 using Microsoft.EntityFrameworkCore;
 
 namespace DecoSOP.Services.Users;
@@ -36,10 +37,13 @@ public class UserListService
     private readonly DataCacheService _cache;
     private readonly ClientIdentityService _identity;
     private readonly ContextMenuState _menuState;
+    private readonly OfficialCopyLookup _sops;
 
     public UserListService(IDbContextFactory<AppDbContext> dbFactory, IDbContextFactory<OnlineDbContext> onlineFactory,
-        UserPreferenceService prefs, DataCacheService cache, ClientIdentityService identity, ContextMenuState menuState)
+        UserPreferenceService prefs, DataCacheService cache, ClientIdentityService identity, ContextMenuState menuState,
+        OfficialCopyLookup sops)
     {
+        _sops = sops;
         _dbFactory = dbFactory;
         _onlineFactory = onlineFactory;
         _prefs = prefs;
@@ -260,10 +264,15 @@ public class UserListService
             var sectionIds = pages.Where(p => p.SectionId != null).Select(p => p.SectionId!.Value).Distinct().ToList();
             var sections = await online.Sections.AsNoTracking().Where(s => sectionIds.Contains(s.Id))
                 .ToDictionaryAsync(s => s.Id, s => s.Name);
+            // A page that is an unaccepted working copy opens its Word original instead (spec §6.1).
+            var workingCopies = (await _sops.SopsForPagesAsync(pageIds)).Values.Where(s => s.IsWorkingCopy)
+                .ToDictionary(s => s.PageId, s => s.SourceCatalogId);
             foreach (var p in pages)
                 found[(ListEntity.OnlinePage, p.Id)] = new(ListEntity.OnlinePage, p.Id, p.Title,
                     p.SectionId is int sid && sections.TryGetValue(sid, out var name) ? name : null,
-                    $"/online/{OnlineModule.RouteSegment(p.Module)}/page/{p.Id}", "ONLINE");
+                    workingCopies.TryGetValue(p.Id, out var src)
+                        ? (src is int c ? $"/sops/{c}" : "/review-imports")
+                        : $"/online/{OnlineModule.RouteSegment(p.Module)}/page/{p.Id}", "ONLINE");
         }
 
         return refs.Select(r => found.TryGetValue(r, out var e)

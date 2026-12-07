@@ -1,0 +1,200 @@
+@page "/review-imports"
+@using Core.Application.Messaging
+@using DecoSOP.Models
+@using DecoSOP.Services.Online
+@using DecoSOP.Services.Library
+@using Sop.Application
+@using Sop.Application.Commands.AcceptImportedSop
+@using Sop.Application.Commands.AcceptImportedSopsInSection
+@using Sop.Application.Commands.FlagImportedSop
+@using Sop.Application.Queries
+@using Sop.Application.Queries.GetReviewImports
+@using Sop.Domain
+@inject OnlineBinderService Online
+@inject CurrentProfile Profile
+@inject IQueryHandler<GetReviewImportsQuery, IReadOnlyList<SopInfo>> ReviewQuery
+@inject ICommandHandler<AcceptImportedSopCommand, SopResult> Accept
+@inject ICommandHandler<AcceptImportedSopsInSectionCommand, SectionAcceptanceResult> AcceptSection
+@inject ICommandHandler<FlagImportedSopCommand, SopResult> Flag
+@inject IJSRuntime JS
+
+<PageTitle>Review imports - DecoSOP</PageTitle>
+
+@*
+    The workflow screen for imported Word SOPs (spec §6.1): the only place an unaccepted working
+    copy can be opened or edited. A workflow boundary, not access control — the chosen profile
+    only records who did what.
+*@
+<div class="home-container">
+    <h1 class="h4">Review imports</h1>
+    <p class="text-muted small">
+        Imported SOPs stay unofficial until accepted: until then, browsing, search and lists open the Word original.
+        Accepting checks that the Word original still has the content it was imported from.
+        Flag a page whose conversion needs fixing; flagged pages can be edited from here and accepted when fixed.
+    </p>
+
+    @if (message is not null)
+    {
+        <div class="alert alert-info py-2">@message</div>
+    }
+
+    @if (rows is null)
+    {
+        <p class="text-muted">Loading…</p>
+    }
+    else if (rows.Count == 0)
+    {
+        <div class="empty-state">
+            <p class="empty-state-title">Nothing waiting for review</p>
+        </div>
+    }
+    else
+    {
+        @if (exceptions.Count > 0)
+        {
+            <h2 class="h6 mt-3">Exceptions (@exceptions.Count)</h2>
+            <p class="text-muted small">These could not be accepted. They stay unofficial, and the Word original stays in use.</p>
+            <table class="table table-sm">
+                <thead><tr><th>SOP</th><th>Original</th><th>Problem</th><th>Since</th></tr></thead>
+                <tbody>
+                    @foreach (var r in exceptions)
+                    {
+                        <tr>
+                            <td><a href="@($"{PageHref(r)}?review=true")">@r.Title</a></td>
+                            <td class="small">@r.Sop.SourceRelativePath</td>
+                            <td class="small text-danger">@SopMessages.Problem(r.Sop.Exception)</td>
+                            <td class="small">@r.Sop.ExceptionAt?.ToLocalTime().ToString("MMM d, yyyy")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+
+        @foreach (var group in rows.GroupBy(r => r.Section).OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase))
+        {
+            <div class="d-flex align-items-center gap-2 mt-4">
+                <h2 class="h6 mb-0">@(group.Key.Length == 0 ? "(Top level)" : group.Key)</h2>
+                @if (group.First().SectionId is int sid && group.Any(r => r.Sop.State == SopState.Imported))
+                {
+                    <button class="btn btn-sm btn-outline-success" disabled="@busy" @onclick="() => AcceptSectionAsync(sid, group.Key)">
+                        Accept section
+                    </button>
+                }
+            </div>
+            <table class="table table-sm mt-2">
+                <thead><tr><th>SOP</th><th>State</th><th>Original</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var r in group.OrderBy(r => r.Title, StringComparer.CurrentCultureIgnoreCase))
+                    {
+                        <tr>
+                            <td><a href="@($"{PageHref(r)}?review=true")">@r.Title</a></td>
+                            <td class="small">@(r.Sop.State == SopState.Flagged ? $"Flagged by {r.Sop.FlaggedBy ?? "unknown"}" : "Imported")</td>
+                            <td class="small">
+                                @if (r.Sop.SourceCatalogId is int src)
+                                {
+                                    <a href="/sops/@src">@r.Sop.SourceRelativePath</a>
+                                }
+                                else
+                                {
+                                    @r.Sop.SourceRelativePath
+                                }
+                            </td>
+                            <td class="text-end text-nowrap">
+                                <button class="btn btn-sm btn-success" disabled="@busy" @onclick="() => AcceptAsync(r)">Accept</button>
+                                @if (r.Sop.State == SopState.Imported)
+                                {
+                                    <button class="btn btn-sm btn-outline-warning" disabled="@busy" @onclick="() => FlagAsync(r)">Flag</button>
+                                }
+                                else
+                                {
+                                    <a class="btn btn-sm btn-outline-primary" href="@($"{PageHref(r)}/edit?review=true")">Fix</a>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    }
+</div>
+
+@code {
+    private sealed record Row(SopInfo Sop, string Title, int? SectionId, string Section);
+
+    private List<Row>? rows;
+    private List<Row> exceptions = [];
+    private string? message;
+    private bool busy;
+
+    private static string PageHref(Row r) => $"{OfficialCopyLookup.PageHref(r.Sop.PageId)}";
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var sops = await ReviewQuery.HandleAsync(new GetReviewImportsQuery());
+        var tree = await Online.GetTreeAsync(OnlineModule.Sop);
+        var list = new List<Row>();
+        foreach (var s in sops)
+        {
+            var sectionId = tree.SectionOfPage(s.PageId);
+            var title = FindTitle(tree, s.PageId);
+            if (title is null) continue;   // page was deleted
+            var path = sectionId is int sid && tree.FindSection(sid) is { } node ? OnlineTree.PathOf(node) : "";
+            list.Add(new Row(s, title, sectionId, path));
+        }
+        rows = list;
+        exceptions = list.Where(r => r.Sop.Exception != SourceProblem.None).ToList();
+    }
+
+    private static string? FindTitle(OnlineTree tree, int pageId)
+    {
+        var root = tree.RootPages.FirstOrDefault(p => p.Id == pageId);
+        if (root is not null) return root.Title;
+        IEnumerable<OnlineSectionNode> All(IEnumerable<OnlineSectionNode> nodes) => nodes.SelectMany(n => All(n.Children).Prepend(n));
+        return All(tree.Sections).SelectMany(n => n.Pages).FirstOrDefault(p => p.Id == pageId)?.Title;
+    }
+
+    private async Task AcceptAsync(Row r)
+    {
+        busy = true;
+        try
+        {
+            var result = await Accept.HandleAsync(new AcceptImportedSopCommand(r.Sop.SopId, await Profile.SavedByAsync()));
+            message = result.Outcome switch
+            {
+                SopOutcome.Ok => $"\"{r.Title}\" is now the official SOP.",
+                _ => $"\"{r.Title}\" was not accepted. {result.Message}",
+            };
+            await LoadAsync();
+        }
+        finally { busy = false; }
+    }
+
+    private async Task AcceptSectionAsync(int sectionId, string name)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"Accept every imported SOP in \"{name}\" and its subfolders? Flagged SOPs are skipped.")) return;
+        busy = true;
+        try
+        {
+            var result = await AcceptSection.HandleAsync(
+                new AcceptImportedSopsInSectionCommand(sectionId, IncludeSubsections: true, await Profile.SavedByAsync()));
+            message = $"Accepted {result.Accepted.Count}. Skipped {result.SkippedFlagged.Count} flagged. "
+                      + (result.NotAccepted.Count > 0 ? $"{result.NotAccepted.Count} could not be accepted (see Exceptions)." : "");
+            await LoadAsync();
+        }
+        finally { busy = false; }
+    }
+
+    private async Task FlagAsync(Row r)
+    {
+        busy = true;
+        try
+        {
+            var result = await Flag.HandleAsync(new FlagImportedSopCommand(r.Sop.SopId, await Profile.SavedByAsync()));
+            message = result.Succeeded ? $"\"{r.Title}\" is flagged. Use Fix to correct the conversion, then Accept." : result.Message;
+            await LoadAsync();
+        }
+        finally { busy = false; }
+    }
+}

@@ -382,7 +382,7 @@ Pages written in the app, as opposed to files mirrored from the watched folders.
 | `Services/Online/OnlineHtml.cs` | `Sanitize` (HtmlSanitizer with table attributes allowed and `data:` restricted to images) and `ToPlainText` for the search index. |
 | `Components/Pages/Online/` | `OnlineFolder` (home + folder: table of contents, subfolders), `OnlinePageView` (read, print, history, delete), `OnlinePageEditor` (new/edit; the location is pre-filled from `?section=`). |
 | `wwwroot/css/online-doc.css` | The binder's house style, shared by the page view, the editor (`content_css`) and the print page: US Letter, margins L 0.7in / T,B 0.3in / R 0.4in, centered 14pt bold title, 10pt everything else, and `fit-9/8/7` classes that shrink wide tables. |
-| `Services/Online/WordImporter.cs` | `DecoSOP.exe import-online "<folder>" [--module sop\|doc] [--db <path>] [--dry-run]`. One-off migration of Word protocols into the binder. `WordImportRules` skips folders and files starting with `!` or containing "TO FILE" / "TO GO THRU", and folders starting with `z` (at any depth) except "z CATALOGS" and "z QUICK REFS". It converts `.docx` with Mammoth, and `.doc` via LibreOffice or, failing that, Word automation. It drops a first line that repeats the title, tags wide tables to shrink, sanitises the HTML, and writes a CSV report. Re-runnable: pages already present (same folder + title) are skipped. |
+| `Services/Online/WordImporter.cs` | `DecoSOP.exe import-online "<folder>" --sop-root <path> [--db <path>] [--catalog-db <path>] [--dry-run]` for SOPs, or `... --module doc [--db <path>] [--dry-run]` for Docs. One-off migration of Word protocols into the binder. `WordImportRules` skips folders and files starting with `!` or containing "TO FILE" / "TO GO THRU", and folders starting with `z` (at any depth) except "z CATALOGS" and "z QUICK REFS". It converts `.docx` with Mammoth, and `.doc` via LibreOffice or, failing that, Word automation. It drops a first line that repeats the title, tags wide tables to shrink, sanitises the HTML, and writes a CSV report. Re-runnable: an SOP import skips a Word file that already has an SOP record, matched by its path under `--sop-root` (never by title, spec §6.7), and never overwrites it; a Docs import skips pages already present (same folder + title). SOP paths and Binder folders are both built from `--sop-root`, which is required for SOP imports; the import folder must be inside it. An SOP import with no Word files, or none in the catalog, is refused before the database is touched. |
 | `wwwroot/js/online-editor.js` | Loads TinyMCE on demand from `wwwroot/lib/tinymce` (MIT-licensed 6.8.x, trimmed to the plugins used). It returns content as a **byte array that Blazor streams** (`IJSStreamReference`), because pages with pasted images exceed the Blazor Server interop message limit. |
 
 Routes live under `/online/sops/...` and `/online/documents/...`, and `NavMenu` decides LOCAL vs
@@ -391,6 +391,28 @@ ONLINE mode. In the search index, ONLINE pages use modules `OSop`/`ODoc` and **n
 so the existing positive LOCAL rowids, and therefore existing indexes, stay valid without a
 rebuild. The indexer reads ONLINE pages straight from the database, fingerprinting on
 `(UpdatedAt, Version)` instead of `(mtime, size)`.
+
+## Sop module (DecoLibrary)
+
+The official-SOP workflow from `docs/specs/decolibrary-pilot-spec.md`, in ZO style under
+`_Core/` and `_Modules/Sop/` (Domain, Application, Infrastructure). Handlers are plain
+`ICommandHandler`/`IQueryHandler` (no MediatR). The module knows pages and catalog files only by
+ID, through ports in `Sop.Application/Abstractions` that the host implements in
+`Services/Library/`.
+
+| Piece | Role |
+|---|---|
+| `SopRecord` | One per SOP: the page it lives on, origin (Word import or Binder-only), state (`Imported`, `Flagged`, `Official`, `Retired`), the Word original (relative path, catalog ID, SHA-256 of the exact bytes converted) and any source exception. |
+| `OfficialVersion` | Every official content change (`Created`, `Accepted`, `Edited`, `Restored`). Immutable (SQLite triggers refuse UPDATE/DELETE) and never pruned, unlike the 50 page versions. |
+| Tables | `SopRecords` and `SopOfficialVersions` live in **`decosop-online.db`**, so a page save and its official version commit in one transaction (`SopUnitOfWork`: one connection, `BEGIN IMMEDIATE`, both contexts share it). |
+| `Data/BinderDatabase.UpgradeAsync` | Startup and the importer: adds missing tables, then added columns (`Pages.SavedBy`, `PageVersions.SavedBy`) by explicit `ALTER TABLE`, then the Sop schema. `EnsureCreated` never adds columns to an existing file. |
+| `LibraryPageWriter` | The one way screens change Binder pages. It routes by the stored page and its SopRecord (never the URL): SOP pages go through the Sop handlers, Docs pages through `OnlineBinderService`, which now refuses SOP pages. |
+| Acceptance | Hashes the Word original before taking the write lock, then rechecks state and hash inside the transaction. A changed, missing, unreadable or uncatalogued original keeps the SOP unofficial with its reason on `/review-imports`. |
+| `OfficialCopyLookup` | While an Official SOP's Word file is in the catalog, opening it (file viewer, search, a list entry) leads to the page. Working copies stay hidden outside Review imports. Legacy Favorites are not carried over after archiving (spec D14). |
+| Importer | Matches SOPs by source path, never title. A source that already has a record is never re-imported or overwritten; a changed one is flagged in Review imports (Imported) or recorded while the page stays official (Official). |
+
+Pages in the SOP area with no SopRecord are pre-pilot: readable, labelled "not an official SOP",
+not editable; they can only be retired.
 
 ## UI (Blazor Server)
 

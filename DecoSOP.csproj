@@ -13,7 +13,7 @@
          and fails with BLAZOR106 on the scoped JS it finds there. The test project lives under
          .	ests for the same reason: this is a Web SDK project at the repo root, so its default
          globs would otherwise compile the tests into the app. -->
-    <DefaultItemExcludes>$(DefaultItemExcludes);publish\**;tests\**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);publish\**;tests\**;_Core\**;_Modules\**</DefaultItemExcludes>
     <Authors>Tyler Sweeney</Authors>
     <Company>Deco Dental</Company>
     <Copyright>Copyright (c) 2025 Tyler Sweeney</Copyright>
@@ -40,6 +40,12 @@
          package instead disables pruning and puts the vulnerable assembly back in the output.
          Verify with "dotnet list package" using the vulnerable + include-transitive flags. -->
     <PackageReference Include="NPOI" Version="2.7.6" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The Sop business module and the shared kernel (spec §4.1). They live under _Modules and
+         _Core, which the globs above exclude so this Web SDK project doesn't compile them twice. -->
+    <ProjectReference Include="_Modules\Sop\Sop.Infrastructure\Sop.Infrastructure.csproj" />
   </ItemGroup>
 
   <ItemGroup>

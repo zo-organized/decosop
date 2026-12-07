@@ -47,6 +47,12 @@ public class OnlinePage
 
     /// <summary>Set when the page is deleted. Deleted pages are hidden but kept, with their history.</summary>
     public DateTime? DeletedAt { get; set; }
+
+    /// <summary>
+    /// The profile chosen in the header when the current content was saved (or "PC &lt;address&gt;"
+    /// when none was). A label, not a verified person. Null for saves made before it was recorded.
+    /// </summary>
+    public string? SavedBy { get; set; }
 }
 
 /// <summary>A page's content as it was before a save, so a bad edit can be undone.</summary>
@@ -58,4 +64,7 @@ public class OnlinePageVersion
     public string Title { get; set; } = string.Empty;
     public string Html { get; set; } = string.Empty;
     public DateTime SavedAt { get; set; }
+
+    /// <summary>Who saved this content (see <see cref="OnlinePage.SavedBy"/>); null shows as "unknown".</summary>
+    public string? SavedBy { get; set; }
 }

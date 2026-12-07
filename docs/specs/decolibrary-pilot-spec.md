@@ -1,6 +1,6 @@
 # DecoLibrary pilot — release spec
 
-**Status:** v4 (after three external reviews). Decisions D1–D13 settled; remaining items in §10. Nothing here is built yet.
+**Status:** v5. v4 after three external reviews; v5 drops the legacy Favorites carry-over (D14), matches imports by source file, writes down the pre-pilot page rule (D15) and the single-department import (§6.7). Decisions D1–D15 settled; remaining items in §10.
 **Date:** 2026-12-03
 **Based on:** `origin/main` at `b7c7f41` (Online Binder + users/lists from PR #3, catalog-sync fix from PR #4).
 **Installed today on DECO-HOST:** v2.2.3 (fix-only; no Binder).
@@ -24,7 +24,8 @@ The pilot is one department, in two stages (§8.4):
 **Pilot complete** — after that department's verified originals are archived:
 
 4. the archived Word original can be found and recovered;
-5. every accepted page still opens through the Library, including from old Favorites and links;
+5. every accepted page still opens through the Library (old Favorites and links of archived Word
+   files are not carried over: D14);
 6. a restored Binder backup contains the page with its official history.
 
 ## 2. Decisions already made
@@ -42,7 +43,9 @@ The pilot is one department, in two stages (§8.4):
 | D9 | Staff-facing name is **DecoLibrary**, in the header and window title only. The `DecoSOP` Windows service, repository, updater settings, installer display name, install paths and database file names do **not** change in the pilot. |
 | D10 | No MediatR. Plain command/query handler classes. EF Core + SQLite stay underneath. Dapper and SQL Server are separate, later decisions. |
 | D11 | Existing **Docs** Binder pages stay available, and staff may create new ones. They are ordinary pages: history and "saved by", but no acceptance, official versions or report. |
-| D12 | Old list entries are **not rewritten** at acceptance. An entry that points at an accepted SOP's Word file is resolved to the official page when it is opened (§6.2). Favorites on renamed files may still be lost, as already accepted. |
+| D12 | Old list entries are **not rewritten** at acceptance. While an accepted SOP's Word file is still in the catalog, opening it (from a list or anywhere else) leads to the official page (§6.2). Favorites on renamed files may still be lost, as already accepted. |
+| D14 | **No legacy Favorites carry-over.** Favorites and lists are barely used yet, so nothing special keeps them working after an original is archived: the folder sync removes the archived file's Favorite as for any removed file, and an old To Review or custom-list entry shows as missing. Staff remove it and add the Binder page. Favorites and lists of Binder pages and of files that stay in place work as before. |
+| D15 | **Pre-pilot pages are read-only.** A Binder SOP page with no SOP record (written before the pilot, including earlier trial imports) can be read, and is labelled "Pre-pilot, not an official SOP". Editing and restoring an earlier version are refused; delete goes through Retire (which records the retirement); there is no way to adopt such a page as an official SOP. Re-import the Word original instead. |
 | D13 | Branches follow `docs/GIT-PROTOCOL.md`: work branches from `development` (fast-forwarded to `main` on 2026-12-03); pull requests target `development`. |
 
 ## 3. Terms
@@ -101,9 +104,8 @@ shape, beside today's code:
 - `Sop.Application` declares the interfaces it needs from the rest of the app
   (for example `ISopPageStore`, `ISourceFileCatalog`). The host wires them to today's
   `OnlineBinderService` and catalog services through small adapters.
-- The working folder sync is **not** touched, with **one** exception: file matching, rename
-  handling and catalog removal stay exactly as they are; only the **cleanup of a removed file's
-  Favorites** changes, through the removal hook in §6.2, so accepted SOP originals keep theirs.
+- The working folder sync is **not** touched: file matching, rename handling, catalog removal
+  and the cleanup of a removed file's Favorites stay exactly as they are (D14).
 - Moving `File`, `Pages` and `Search` into their own modules happens afterwards, one pull request
   each, with all tests passing at every step and no behaviour change.
 
@@ -130,7 +132,7 @@ boundary is right.
 | Version metadata | `Version`, `Title`, `Html`, `SavedAt`. **No "saved by".** |
 | Write paths | Screens call the Binder service directly: the editor calls `CreatePageAsync` and `SavePageAsync` (including "save anyway" over a conflicting edit, and moving a page to another section); the page view calls `RestoreVersionAsync` and `DeletePageAsync`. Sections can only be deleted when empty. |
 | Schema upgrades | The app adds missing **tables** at startup (`SchemaUpgrader`), but **not new columns** on existing tables — those need their own upgrade step. The importer CLI calls `EnsureCreatedAsync` only, so it does not add new tables to an existing Binder database. |
-| Word import | CLI `DecoSOP.exe import-online "<folder>" [--module sop\|doc] [--db <path>] [--dry-run]`. Skips `!` folders, `TO FILE` / `TO GO THRU`, `tmp`, and `z` folders except `z CATALOGS` / `z QUICK REFS`. Skips a page whose title already exists in its section. Records **no link back** to the source file. |
+| Word import | CLI `DecoSOP.exe import-online "<folder>" [--module sop\|doc] [--db <path>] [--dry-run]` (as it was before the pilot; §6.7 for the pilot version). Skips `!` folders, `TO FILE` / `TO GO THRU`, `tmp`, and `z` folders except `z CATALOGS` / `z QUICK REFS`. Skips a page whose title already exists in its section. Records **no link back** to the source file. |
 | Users and lists | `AppUser` profiles chosen from a **Choose user** menu (no sign-in). Built-in lists **Favorites** and **To Review**, plus custom lists. List items reference `EntityType` + `EntityId` (`SopFile`, `OfficeDocument`, categories, `OnlinePage`). |
 | Layout | One left menu (folder tree, with the open folder's pages under "Contents"). A middle column appears only when a list is open. |
 | Open in Office | `ms-word:` / `ms-excel:` links built from an open-base setting. The server is set to "Local path (same machine only)", which does not work from staff PCs. |
@@ -145,8 +147,8 @@ Each imported Word SOP gets one **SOP record**:
 |---|---|
 | `SopId` | Identity. |
 | `PageId` | The Binder page. |
-| `SourceRelativePath` | The Word file's path under the SOP root at import (kept after the file is archived). |
-| `SourceCatalogId` | The Word file's catalog ID (`SopFile.Id`) at import. Kept after the file leaves the catalog, so old list entries and links can still be resolved (§6.2). |
+| `SourceRelativePath` | The Word file's path under the SOP root at import (kept after the file is archived). This is the SOP's **source identity** for the importer (§6.7). |
+| `SourceCatalogId` | The Word file's catalog ID (`SopFile.Id`) at import, used to send readers to the page while the file is in the catalog (§6.2). Kept after the file leaves the catalog, for the record. |
 | `SourceHash` | SHA-256 of the Word file's content at import, re-checked at acceptance and before archiving (§6.6). Size and modified time are recorded for display only. |
 | `State` | See below. |
 | `ImportedAt`, `AcceptedAt`, `AcceptedBy`, `RetiredAt`, `RetiredBy` | Who did what, when (profiles — see §6.4). |
@@ -169,6 +171,10 @@ States:
   the chosen profile only records who did. A named reviewer owns it during the pilot (§10). An
   enforceable restriction needs real sign-in (§9).
 
+- **Pre-pilot pages (D15):** a Binder SOP page with no SOP record, including pages from earlier
+  trial imports, is readable and labelled **"Pre-pilot, not an official SOP"**. Edit and restore
+  are refused with that reason; delete goes through **Retire**, like any SOP; there is no adopt
+  feature.
 - **Binder-only SOPs** (written directly in the Binder, no Word original): the first save creates
   the SOP record directly as **Official**, records official version 1, and puts it on the report
   as **New in Binder**. It never passes through Imported or Flagged.
@@ -178,41 +184,27 @@ States:
 - **Responsibility:** one named person (or a small named group) owns Review imports: acceptance
   and clearing the exceptions list during the pilot (§10).
 
-### 6.2 Readers are always sent to the official copy
+### 6.2 Readers are sent to the official copy
 
-One rule, used everywhere: **anything that points at an Official SOP's Word file opens the
-official page instead.** The Sop module answers "is this catalog file ID an Official SOP's source,
-and if so, which page?"; browsing, search, Favorites, To Review, custom lists and old links all ask
-it.
+One rule: **while an Official SOP's Word file is still in the catalog, anything that opens it
+opens the official page instead.** The Sop module answers "is this catalog file ID an Official
+SOP's source, and if so, which page?"; browsing, search and the Word file's own address ask it.
 
 - **The stored catalog ID is authoritative.** The lookup is by `SourceCatalogId` only.
-  `SourceRelativePath` is for display and the report. If an unrelated Word file is later put at
-  the old path, it gets a new catalog ID and opens normally. Catalog IDs must never be reused
-  (verify the table's key is `AUTOINCREMENT`, and test it).
+  `SourceRelativePath` is for display, the report and the importer. If an unrelated Word file is
+  later put at the old path, it gets a new catalog ID and opens normally. Catalog IDs must never
+  be reused (the table's key is `AUTOINCREMENT`; tested).
 - Opening the Word file in the Library shows **"This SOP now lives in the Binder"** with a link to
-  the page, not the Word content.
+  the page, not the Word content. A list entry that points at the Word file leads there too.
 - Search results for the Word file point to the page.
-- List entries are **not rewritten** (D12). Lists live in `decosop.db` and pages in
-  `decosop-online.db`, so rewriting them at acceptance could half-succeed.
-- **The resolver runs when a list is built, not only when an entry is clicked.** Today
-  `UserListService` builds each entry's title and link by looking the ID up in the current
-  catalog; after archiving that lookup finds nothing and the entry shows as missing. Entries whose
-  ID is an Official SOP's source must be built from the SOP record and page instead.
-- **Favorites must survive the archive move.** Today, when a file leaves the catalog, the folder
-  sync **deletes its Favorites** (`FolderReconciler`, removal of the file's `UserPreferences`).
-  The File module gets a removal hook it owns — "should references to this removed file be kept?"
-  — which the Sop module answers yes for Official SOP sources. File still knows nothing about
-  SOPs. (To Review and custom-list items are not deleted today, so they need only the resolver.)
-  - **Fail safe:** if the hook cannot answer (for example the Binder database is unavailable),
-    sync **keeps** the preference and asks again on a later pass. A failed lookup is never
-    treated as permission to erase a Favorite.
-- **The star and list ticks treat both identities as one.** Membership is checked by entity type
-  and ID, and an archived original's Favorite is stored as the **Word file** (`SopFile`, old ID)
-  while the page is an `OnlinePage`. For an Official SOP page:
-  - the star shows **on** if either identity is favorited (same for To Review and list ticks);
-  - turning it **off** removes the entry under both identities;
-  - turning it **on** adds the page identity only if neither is already there, so it appears
-    exactly once.
+- Imported and Flagged working copies are never opened by browsing, search or lists (§6.1).
+- **No legacy Favorites carry-over (D14).** List entries are not rewritten (D12), and nothing keeps
+  them working after the original is archived:
+  - after archiving, the folder sync **removes the archived file's Favorite**, as it does for any
+    file that leaves the catalog;
+  - an old **To Review** or custom-list entry may remain and **show as missing**. Staff remove it
+    and add the Binder page instead. There is no promise that old stars or links keep working.
+  - Favorites and lists of Binder pages, and of files that stay in place, work as before.
 
 ### 6.3 Official versions are kept, unchanged
 
@@ -297,6 +289,46 @@ does not block anything.
 - After a move is verified, the actual archive destination is recorded on the SOP record
   (`ArchivedPath`, `ArchivedAt`).
 
+### 6.7 Importing: one SOP per Word file
+
+The importer matches SOPs by their **source** (the Word file's path under the SOP root), never by
+title. Re-running it is safe:
+
+- Two different Word files with the same title (for example `Opening.doc` and `Opening.docx` in
+  one folder) are two SOPs, and both are imported.
+- A Word file that already has an SOP record is **never imported again and never overwritten**:
+  - unchanged (same content hash): skipped;
+  - changed, and its SOP is still **Imported** or **Flagged**: it is flagged in **Review imports**
+    with the reason "The Word original has changed since it was imported";
+  - changed, and its SOP is **Official**: the Binder page stays official (§6.6); the reason is
+    recorded on the SOP for the exceptions list;
+  - its SOP is retired: skipped.
+- Each skip and its reason is in the import report.
+
+**Importing one department.** The source path is always taken under the **SOP root** (the folder
+the app syncs, `FolderSync:Sop:Root`), never under the folder being imported, so it matches the
+file catalog and a later import from the root sees the same files. The Binder folders are built
+from the SOP root too, so the department is kept as the top folder. For an SOP import
+`--sop-root` is **required**; it has no default, because a department folder taken as the root
+could still match a root file of the same name in the catalog. The import folder must be inside
+`--sop-root`. An SOP import is refused before anything is written (the Binder database is not
+created or upgraded) when `--sop-root` is missing, when the folder is outside it, when the folder
+has no Word files to import, or when **no** file is in the file catalog (almost always a wrong
+`--sop-root` or `--catalog-db`). A single file missing from the catalog is still imported and
+shows as an exception in Review imports. Docs imports (`--module doc`) do not use `--sop-root`.
+
+Pilot import of one department, on DECO-HOST, with the data directory `C:\DecoSOP`. Preview with
+`--dry-run` first (it writes nothing and reports how many files the catalog matched), then run it
+without:
+
+```powershell
+C:\DecoSOP\DecoSOP.exe import-online "<SOP root>\<Department>" --sop-root "<SOP root>" --db C:\DecoSOP\decosop-online.db --catalog-db C:\DecoSOP\decosop.db --dry-run
+```
+
+`<SOP root>` is exactly the value of `FolderSync:Sop:Root` in `appsettings.Production.json`, and
+`<Department>` the pilot department's folder under it (§10). The CSV report is written beside
+`decosop-online.db`.
+
 ## 7. Library screens
 
 ### 7.1 OneNote-style layout
@@ -335,10 +367,11 @@ is renamed (D9).
 1. **Sop module — first complete workflow.** Sop projects in the ZO shape; SOP record, states,
    accept (single and by section, with the hash check), flag, retire; every page write routed
    through a Sop operation (§6.3); official versions; Binder-only SOPs; the "official copy" lookup
-   used when lists are built and when anything opens, plus the File removal hook that keeps
-   Favorites of archived SOP originals (§6.2); the Review imports screen (§6.1); `SavedBy` with its column upgrade step (§6.4);
-   importer records source path, catalog ID and hash and creates SOP records, and upgrades an
-   existing Binder database the same way the app does. Tests per §8.2.
+   used when an Official SOP's Word file is opened or found (§6.2; no legacy Favorites carry-over,
+   D14); the Review imports screen (§6.1); `SavedBy` with its column upgrade step (§6.4);
+   importer records source path, catalog ID and hash, creates SOP records, matches by source
+   rather than title (§6.7), and upgrades an existing Binder database the same way the app does.
+   Tests per §8.2.
 2. **Library layout.** OneNote-style three columns (§7), buttons by type, DecoLibrary header.
 3. **Report and safety.** "Changes since switching" report (§6.5); changed-originals exceptions
    (§6.6); **automatic verified Binder backup** (scheduled SQLite backup of `decosop-online.db` to
@@ -356,26 +389,29 @@ is renamed (D9).
 - Accept-by-section skips Flagged SOPs and SOPs that fail the hash check.
 - Hash check: changed content blocks acceptance and archiving; a modified-time change alone does
   not; missing and unreadable files go to the exceptions list.
-- Redirect: an Official SOP's Word file, search hit, Favorite and To Review entry all open the
-  page.
-- **After archiving, starting from the actual Favorites and To Review screens:** the old entry is
-  still listed, with the SOP's title, and opens the official page. The archive move did not delete
-  the Favorite. Then, one click further: on that page the star is **on**; turn it off and the
-  entry disappears from Favorites; turn it on again and it appears **exactly once**. Same for To
-  Review.
-- **Sync cleanup fail-safe:** with the Binder lookup unavailable, a sync pass that removes an
-  accepted SOP original keeps its Favorite; a later pass with the lookup back still keeps it.
+- Redirect: while an Official SOP's Word file is in the catalog, the file, its search hit and a
+  list entry pointing at it all lead to the page.
+- **After archiving (documented behaviour, D14):** the sync removes the archived file's Favorite;
+  an old To Review entry shows as missing; staff can remove it and add the Binder page, which then
+  appears once. A file that stays in place keeps its Favorite.
 - **Same path, different file:** after archiving, put an unrelated Word file at the old path. It
-  gets a new catalog ID and opens normally; the old Favorite still opens the SOP page. Catalog IDs
-  are not reused.
+  gets a new catalog ID and opens normally. Catalog IDs are not reused.
 - **Failed archive check after acceptance:** edit the Word file after its SOP is Official. The file
-  is not moved, it goes on the exceptions list, and browsing and old Favorites still open the
+  is not moved, it goes on the exceptions list, and opening the Word file still leads to the
   Binder page throughout.
 - A Binder-only SOP becomes Official on first save and appears in the report as "New in Binder".
 - Imported and Flagged working copies open only from Review imports; browsing, search and lists
   open the Word original.
 - `SavedBy` column upgrade on a copy of an existing Binder database.
 - Importer run against an **existing** Binder database creates the new tables and columns.
+- Importer by source (§6.7): two distinct sources with the same title both import; re-running an
+  unchanged source creates no duplicate; re-running a changed source never overwrites: an Imported
+  SOP is flagged in Review imports with the reason, an Official one stays official.
+- Importing one department (§6.7): a department-folder import stores catalog-matching paths and
+  keeps the department folder; importing from the SOP root afterwards creates no duplicates; a
+  folder outside `--sop-root` is refused; an SOP import matching no catalog file is refused; an SOP
+  import without `--sop-root` is refused even when a file name matches a root file; an SOP import
+  of a folder with no Word files is refused and creates no database.
 - All existing tests, including the 19 folder-sync regressions, still pass.
 
 ### 8.3 Before installing on DECO-HOST
@@ -399,7 +435,9 @@ is renamed (D9).
 
 **Stage 1 — Ready to archive**
 
-1. **Pilot department** (small). Import, check, accept by section, staff use it.
+1. **Pilot department** (small). Start fresh: import that department's current Word SOPs with
+   the command in §6.7 (`--sop-root` set to the synced SOP root), check, accept by section, staff
+   use it.
 2. Stage 1 passes when checks 1–3 in §1 work for that department's staff on ordinary staff PCs.
 
 **Stage 2 — Archive and complete**
@@ -415,7 +453,7 @@ is renamed (D9).
    record `ArchivedPath` / `ArchivedAt`.
 7. **Pilot complete** when checks 4–6 in §1 pass: recover one archived original (this also proves
    the archive is covered by the server backups); open accepted pages through the Library,
-   including from old Favorites; restore a Binder backup and find the official history.
+   by browsing and search; restore a Binder backup and find the official history.
 8. Repeat per department.
 
 ## 9. Out of scope (planned or possible later)
