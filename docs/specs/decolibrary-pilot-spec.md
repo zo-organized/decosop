@@ -308,11 +308,14 @@ title. Re-running it is safe:
 **Importing one department.** The source path is always taken under the **SOP root** (the folder
 the app syncs, `FolderSync:Sop:Root`), never under the folder being imported, so it matches the
 file catalog and a later import from the root sees the same files. The Binder folders are built
-from the SOP root too, so the department is kept as the top folder. The import folder must be
-inside `--sop-root`; a folder outside it is refused. An SOP import in which **no** file is in the
-file catalog is refused before anything is written (almost always a wrong `--sop-root` or
-`--catalog-db`). A single file missing from the catalog is still imported and shows as an
-exception in Review imports.
+from the SOP root too, so the department is kept as the top folder. For an SOP import
+`--sop-root` is **required**; it has no default, because a department folder taken as the root
+could still match a root file of the same name in the catalog. The import folder must be inside
+`--sop-root`. An SOP import is refused before anything is written (the Binder database is not
+created or upgraded) when `--sop-root` is missing, when the folder is outside it, when the folder
+has no Word files to import, or when **no** file is in the file catalog (almost always a wrong
+`--sop-root` or `--catalog-db`). A single file missing from the catalog is still imported and
+shows as an exception in Review imports. Docs imports (`--module doc`) do not use `--sop-root`.
 
 Pilot import of one department, on DECO-HOST, with the data directory `C:\DecoSOP`. Preview with
 `--dry-run` first (it writes nothing and reports how many files the catalog matched), then run it
@@ -406,7 +409,9 @@ is renamed (D9).
   SOP is flagged in Review imports with the reason, an Official one stays official.
 - Importing one department (§6.7): a department-folder import stores catalog-matching paths and
   keeps the department folder; importing from the SOP root afterwards creates no duplicates; a
-  folder outside `--sop-root` is refused; an SOP import matching no catalog file is refused.
+  folder outside `--sop-root` is refused; an SOP import matching no catalog file is refused; an SOP
+  import without `--sop-root` is refused even when a file name matches a root file; an SOP import
+  of a folder with no Word files is refused and creates no database.
 - All existing tests, including the 19 folder-sync regressions, still pass.
 
 ### 8.3 Before installing on DECO-HOST

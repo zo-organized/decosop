@@ -46,8 +46,9 @@ public static class WordImportRules
 /// <summary>
 /// One-off migration of Word protocols into the ONLINE binder, run from the command line:
 ///
-///   DecoSOP.exe import-online "&lt;folder&gt;" [--module sop|doc] [--db &lt;path&gt;]
-///       [--catalog-db &lt;path&gt;] [--sop-root &lt;path&gt;] [--dry-run]
+///   DecoSOP.exe import-online "&lt;folder&gt;" --sop-root &lt;path&gt; [--db &lt;path&gt;]
+///       [--catalog-db &lt;path&gt;] [--dry-run]
+///   DecoSOP.exe import-online "&lt;folder&gt;" --module doc [--db &lt;path&gt;] [--dry-run]
 ///
 /// The folder structure is recreated as binder folders, each Word file becomes a page titled with
 /// its file name, and the content is converted to the binder's house style. Re-running is safe,
@@ -60,15 +61,17 @@ public static class WordImportRules
 ///
 /// SOP imports (the default) also create an Imported SOP record for each page, in the same
 /// transaction as the page (spec §6.1): the Word file's path under the SOP root (--sop-root,
-/// default the import folder), its catalog ID looked up by that path in the file catalog
+/// required: there is no default, because a wrong root can still match some catalog entries by
+/// accident), its catalog ID looked up by that path in the file catalog
 /// (--catalog-db, default decosop.db beside the Binder database), and the SHA-256 of the exact
 /// bytes that were converted.
 ///
 /// The import folder may be one department inside the SOP root (spec §8.4): it must then lie
 /// inside --sop-root, and both the stored paths and the Binder folders are built from the SOP
 /// root, so the department is kept as a folder and a later import from the root matches the same
-/// files. An SOP import in which no file is in the catalog is refused before anything is written
-/// (almost always a wrong --sop-root). A single file not found in the catalog is still imported,
+/// files. An SOP import is refused before anything is written (the Binder database is not even
+/// created or upgraded) when --sop-root is missing, when the folder has no Word files to import,
+/// or when none of its files is in the catalog (almost always a wrong --sop-root). A single file not found in the catalog is still imported,
 /// and is shown as an exception in Review imports until it can be matched.
 /// </summary>
 public static class WordImporter
@@ -80,7 +83,7 @@ public static class WordImporter
         var folder = args.Skip(1).FirstOrDefault(a => !a.StartsWith("--"));
         if (folder is null || !Directory.Exists(folder))
         {
-            Console.Error.WriteLine("Usage: DecoSOP.exe import-online \"<folder>\" [--module sop|doc] [--db <path>] [--catalog-db <path>] [--sop-root <path>] [--dry-run]");
+            PrintUsage();
             return 1;
         }
 
@@ -94,7 +97,15 @@ public static class WordImporter
         var dryRun = args.Contains("--dry-run", StringComparer.OrdinalIgnoreCase);
         var isSop = module == OnlineModule.Sop;
         var folderFull = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
-        var sopRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Option(args, "--sop-root") ?? folder));
+        var sopRootOption = Option(args, "--sop-root");
+        if (isSop && sopRootOption is null)
+        {
+            Console.Error.WriteLine("An SOP import needs --sop-root: the SOP folder the app syncs (FolderSync:Sop:Root), "
+                + "even when importing one department inside it. Nothing was imported.");
+            PrintUsage();
+            return 1;
+        }
+        var sopRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sopRootOption ?? folder));
 
         // SOP paths and Binder folders are both built from the SOP root, so the import folder
         // has to be inside it (a department folder, or the root itself).
@@ -118,7 +129,12 @@ public static class WordImporter
                           ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(dbPath))!, "decosop.db");
         var catalog = isSop ? await LoadCatalogAsync(catalogPath) : new Dictionary<string, int>();
         string RelPath(Candidate c) => Path.GetRelativePath(sopRoot, Path.GetFullPath(c.FullPath)).Replace('\\', '/');
-        if (isSop && candidates.Count > 0)
+        if (isSop && candidates.Count == 0)
+        {
+            Console.Error.WriteLine($"There are no Word files to import in {folderFull}, so nothing was imported.");
+            return 1;
+        }
+        if (isSop)
         {
             var matched = candidates.Count(c => catalog.ContainsKey(RelPath(c)));
             Console.WriteLine($"File catalog: {matched} of {candidates.Count} file(s) found in {catalogPath}; paths are relative to {sopRoot}");
@@ -352,6 +368,12 @@ public static class WordImporter
 
     private static string Normalize(string s)
         => string.Join(' ', s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).Trim().ToUpperInvariant();
+
+    private static void PrintUsage()
+    {
+        Console.Error.WriteLine("Usage: DecoSOP.exe import-online \"<folder>\" --sop-root <path> [--db <path>] [--catalog-db <path>] [--dry-run]");
+        Console.Error.WriteLine("       DecoSOP.exe import-online \"<folder>\" --module doc [--db <path>] [--dry-run]");
+    }
 
     private static string? Option(string[] args, string name)
     {

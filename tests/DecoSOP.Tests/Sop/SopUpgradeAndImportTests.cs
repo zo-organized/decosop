@@ -104,7 +104,7 @@ public sealed class SopUpgradeAndImportTests : IDisposable
         await using (var db = _b.CatalogDb.CreateDbContext())   // as if the sync had not seen this one yet
             await db.SopFiles.Where(f => f.StoredFileName == "Dept/Not catalogued.docx").ExecuteDeleteAsync();
 
-        var exit = await WordImporter.RunAsync(["import-online", _b.Root, "--db", _b.OnlinePath, "--catalog-db", _b.CatalogPath]);
+        var exit = await WordImporter.RunAsync(["import-online", _b.Root, "--sop-root", _b.Root, "--db", _b.OnlinePath, "--catalog-db", _b.CatalogPath]);
 
         Assert.Equal(0, exit);
         await AssertUpgradedAsync();
@@ -131,14 +131,14 @@ public sealed class SopUpgradeAndImportTests : IDisposable
         await _b.SyncAsync();
         await _b.ExecAsync("CREATE TRIGGER FailRegistration BEFORE INSERT ON SopRecords BEGIN SELECT RAISE(ABORT, 'forced'); END;");
 
-        var first = await WordImporter.RunAsync(["import-online", _b.Root, "--db", _b.OnlinePath, "--catalog-db", _b.CatalogPath]);
+        var first = await WordImporter.RunAsync(["import-online", _b.Root, "--sop-root", _b.Root, "--db", _b.OnlinePath, "--catalog-db", _b.CatalogPath]);
         Assert.Equal(2, first);   // reported as failed
         Assert.Equal(0, await _b.CountAsync("Pages"));
         Assert.Equal(0, await _b.CountAsync("SopRecords"));
 
         await _b.ExecAsync("DROP TRIGGER FailRegistration;");
-        Assert.Equal(0, await WordImporter.RunAsync(["import-online", _b.Root, "--db", _b.OnlinePath, "--catalog-db", _b.CatalogPath]));
-        Assert.Equal(0, await WordImporter.RunAsync(["import-online", _b.Root, "--db", _b.OnlinePath, "--catalog-db", _b.CatalogPath]));
+        Assert.Equal(0, await WordImporter.RunAsync(["import-online", _b.Root, "--sop-root", _b.Root, "--db", _b.OnlinePath, "--catalog-db", _b.CatalogPath]));
+        Assert.Equal(0, await WordImporter.RunAsync(["import-online", _b.Root, "--sop-root", _b.Root, "--db", _b.OnlinePath, "--catalog-db", _b.CatalogPath]));
 
         Assert.Equal(1, await _b.CountAsync("Pages"));
         var sop = Assert.Single(await _b.Reader.GetByStatesAsync([SopState.Imported]));
@@ -146,7 +146,7 @@ public sealed class SopUpgradeAndImportTests : IDisposable
     }
 
     private Task<int> ImportAsync()
-        => WordImporter.RunAsync(["import-online", _b.Root, "--db", _b.OnlinePath, "--catalog-db", _b.CatalogPath]);
+        => WordImporter.RunAsync(["import-online", _b.Root, "--sop-root", _b.Root, "--db", _b.OnlinePath, "--catalog-db", _b.CatalogPath]);
 
     [Fact]
     public async Task TwoWordFilesWithTheSameTitle_BothImport()
@@ -271,7 +271,7 @@ public sealed class SopUpgradeAndImportTests : IDisposable
         Assert.Equal(0, await ImportFolderAsync(surgery, "--sop-root", _b.Root));
         var before = await _b.Reader.GetByStatesAsync([SopState.Imported]);
 
-        Assert.Equal(0, await ImportFolderAsync(_b.Root));
+        Assert.Equal(0, await ImportFolderAsync(_b.Root, "--sop-root", _b.Root));
 
         Assert.Equal(3, await _b.CountAsync("Pages"));
         Assert.Equal(1, await _b.CountAsync("Sections", "Name = 'Surgery'"));
@@ -300,16 +300,44 @@ public sealed class SopUpgradeAndImportTests : IDisposable
     [Fact]
     public async Task AnSopImportThatMatchesNoCatalogFile_IsRefused()
     {
-        // A department imported without --sop-root: its paths leave out the department, so
+        // A department given itself as the SOP root: its paths leave out the department, so
         // nothing matches the catalog, and nothing may be written.
         var (surgery, _) = await TwoDepartmentsAsync();
         await BinderDatabase.UpgradeAsync(_b.OnlinePath);
 
-        Assert.Equal(1, await ImportFolderAsync(surgery));
+        Assert.Equal(1, await ImportFolderAsync(surgery, "--sop-root", surgery));
 
         Assert.Equal(0, await _b.CountAsync("Pages"));
         Assert.Equal(0, await _b.CountAsync("Sections"));
         Assert.Equal(0, await _b.CountAsync("SopRecords"));
+    }
+
+    [Fact]
+    public async Task AnSopImportWithoutSopRoot_IsRefused_EvenWhenAFileNameMatchesARootFile()
+    {
+        // Surgery/Checklist.docx would be stored as "Checklist.docx" and pick up the root
+        // file's catalog entry, so the catalog check alone would pass.
+        var (surgery, _) = await TwoDepartmentsAsync();
+        await File.WriteAllBytesAsync(Path.Combine(_b.Root, "Checklist.docx"), SopBinder.Docx("root list"));
+        await File.WriteAllBytesAsync(Path.Combine(surgery, "Checklist.docx"), SopBinder.Docx("surgery list"));
+        await _b.SyncAsync();
+
+        Assert.Equal(1, await ImportFolderAsync(surgery));
+
+        Assert.False(File.Exists(_b.OnlinePath));   // not even created or upgraded
+    }
+
+    [Fact]
+    public async Task AnSopImportOfAFolderWithNoWordFiles_IsRefused_AndCreatesNoDatabase()
+    {
+        await TwoDepartmentsAsync();
+        var empty = Path.Combine(_b.Root, "Empty dept");
+        Directory.CreateDirectory(empty);
+        await File.WriteAllTextAsync(Path.Combine(empty, "notes.txt"), "not a Word file");
+
+        Assert.NotEqual(0, await ImportFolderAsync(empty, "--sop-root", _b.Root));
+
+        Assert.False(File.Exists(_b.OnlinePath));
     }
 
     [Fact]
