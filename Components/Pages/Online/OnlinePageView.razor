@@ -119,7 +119,14 @@ else
 
         <article class="online-sheet online-doc">
             <h1 class="online-doc-title">@current.Title</h1>
-            @((MarkupString)OnlineHtml.Sanitize(current.Html))
+            @if (global::Library.Domain.PageBody.IsEmpty(current.Html))
+            {
+                <p class="online-empty-body" role="note">This page has no content yet.</p>
+            }
+            else
+            {
+                @((MarkupString)OnlineHtml.Sanitize(current.Html))
+            }
         </article>
     </div>
 }

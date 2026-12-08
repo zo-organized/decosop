@@ -102,6 +102,13 @@ window.onlineEditor = (function () {
             return new TextEncoder().encode(html);
         },
 
+        // Asked before getContent: an empty editor can't send its content as a stream (a
+        // zero-length stream, or none at all, fails inside Blazor), so .NET reads "" instead.
+        hasContent: function (hostId) {
+            var ed = window.tinymce && tinymce.get(hostId + '-area');
+            return !!(ed && ed.getContent());
+        },
+
         isDirty: function (hostId) {
             var ed = window.tinymce && tinymce.get(hostId + '-area');
             return !!(ed && ed.isDirty());

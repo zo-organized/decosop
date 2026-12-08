@@ -7,9 +7,9 @@ namespace DecoSOP.Components.Library;
 /// <summary>A button on a row: its label and link, and whether it opens a desktop app.</summary>
 public sealed record ItemActionRow(string Label, string Href, bool OpensApp);
 
-/// <summary>One row of the middle column.</summary>
+/// <summary>One row of the middle column. <see cref="Marker"/> is a second tag, "Empty" for a page with no content yet.</summary>
 public sealed record SectionItemRow(
-    ItemRef Ref, string Title, LibraryItemType Type, string TypeLabel, string Href, ItemActionRow? Primary);
+    ItemRef Ref, string Title, LibraryItemType Type, string TypeLabel, string Href, ItemActionRow? Primary, string? Marker = null);
 
 /// <summary>A section's own items; subsections are groups that can be collapsed.</summary>
 public sealed record SectionGroupRow(SectionPath Path, string Label, bool IsSelected, bool Collapsed, IReadOnlyList<SectionItemRow> Items);
@@ -64,7 +64,10 @@ public sealed class SectionContentsViewModel(
 
     private SectionItemRow Row(LibraryItem item)
         => new(item.Ref, item.Title, item.Type, TypeLabel(item.Type), links.Href(item.Destination, Section),
-            item.PrimaryAction is { } a ? new ItemActionRow(ActionLabel(a.Kind), links.Href(a.Target, Section), LibraryLinks.OpensApp(a.Target)) : null);
+            item.PrimaryAction is { } a ? new ItemActionRow(ActionLabel(a.Kind), links.Href(a.Target, Section), LibraryLinks.OpensApp(a.Target)) : null,
+            item.IsEmpty ? EmptyMarker : null);
+
+    public const string EmptyMarker = "Empty";
 
     public static string ActionLabel(ItemActionKind kind) => kind switch
     {

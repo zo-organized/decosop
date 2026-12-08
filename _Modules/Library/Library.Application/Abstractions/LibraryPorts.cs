@@ -21,8 +21,11 @@ public interface ILibraryCatalog
     Task<CatalogSection> GetFilesAsync(LibraryArea area, SectionPath within, CancellationToken ct = default);
 }
 
-/// <summary>A Binder page (not deleted), placed in its section.</summary>
-public sealed record BinderPageRow(int PageId, string Title, LibraryArea Area, SectionPath Section);
+/// <summary>
+/// A Binder page (not deleted), placed in its section, with a sample of its body so the domain can
+/// tell an empty page (<see cref="PageBody"/>). No sample means the body is unknown: not empty.
+/// </summary>
+public sealed record BinderPageRow(int PageId, string Title, LibraryArea Area, SectionPath Section, PageBodySample? Body = null);
 
 /// <summary>The Binder's sections and pages (the Pages capability), implemented by the host.</summary>
 public interface IBinderSections

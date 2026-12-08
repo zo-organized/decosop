@@ -25,7 +25,8 @@ public sealed class GetSectionContentsQueryHandler(ILibraryCatalog catalog, IBin
         var binderPages = pages.Select(p =>
         {
             var sop = pageSops.GetValueOrDefault(p.PageId);
-            return new BinderPage(p.PageId, p.Title, p.Area, p.Section, sop?.Standing ?? SopStanding.None, sop?.SourceFileId);
+            return new BinderPage(p.PageId, p.Title, p.Area, p.Section, sop?.Standing ?? SopStanding.None, sop?.SourceFileId,
+                p.Body is { } body && PageBody.IsEmpty(body));
         });
         var syncedFiles = files.Select(f =>
         {

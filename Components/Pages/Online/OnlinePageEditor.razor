@@ -2,7 +2,6 @@
 @page "/online/documents/new"
 @page "/online/sops/page/{Id:int}/edit"
 @page "/online/documents/page/{Id:int}/edit"
-@using System.Text
 @using DecoSOP.Models
 @using DecoSOP.Services.Online
 @using DecoSOP.Services.Library
@@ -231,18 +230,11 @@ else
         StateHasChanged();
     }
 
-    private async Task<string> ReadEditorHtmlAsync()
-    {
-        var streamRef = await JS.InvokeAsync<IJSStreamReference>("onlineEditor.getContent", HostId);
-        await using var stream = await streamRef.OpenReadStreamAsync(maxAllowedSize: OnlineHtml.MaxHtmlChars * 4L);
-        using var reader = new StreamReader(stream, Encoding.UTF8);
-        return await reader.ReadToEndAsync();
-    }
-
     private Task Save() => SaveAsync(overwrite: false);
 
     private Task Overwrite() => SaveAsync(overwrite: true);
 
+    // A title is required; the body may be empty (a placeholder page, marked "Empty" in the Library).
     private async Task SaveAsync(bool overwrite)
     {
         if (string.IsNullOrWhiteSpace(title))
@@ -255,7 +247,13 @@ else
         error = null;
         try
         {
-            var html = await ReadEditorHtmlAsync();
+            var content = await new EditorContentReader(JS).ReadAsync(HostId, OnlineHtml.MaxHtmlChars * 4L);
+            if (!content.Succeeded)
+            {
+                error = content.Error;
+                return;
+            }
+            var html = content.Html;
             int pageId;
             if (IsNew)
             {
