@@ -479,7 +479,7 @@ Rules:
 | Item | Click shows (right-hand column) | Edit |
 |---|---|---|
 | Official SOP | The Binder page (HTML) | **Edit page** → Binder editor |
-| SOP not yet published (Imported, Flagged, Reviewed; before go-live) | The Word file in the viewer, as a preview | **Edit in Word**. The viewer notes that editing the Word file means the SOP must be reviewed again (§6.6) |
+| SOP not yet published (Imported, Flagged, Reviewed; before go-live) | The Word file in the viewer, as a preview | **Edit in Word**, with this note beside it, shown once per pane: "If you change and save the Word file, the Binder copy must be checked against the updated file before it can go live." (§6.6). PR 11 adds the note for Imported and Flagged SOPs; PR 4 extends it to Reviewed |
 | Retired SOP (old link or list entry) | "This SOP is retired" notice | None |
 | Pre-pilot page (D15) | The page, read-only, labelled "Pre-pilot, not an official SOP" | None |
 | Docs page | The Binder page | **Edit page** → Binder editor |
