@@ -120,6 +120,7 @@ builder.Services.AddScoped<DecoSOP.Components.Library.SectionContentsViewModel>(
 builder.Services.AddScoped<DecoSOP.Components.Library.ListPanelViewModel>();
 builder.Services.AddScoped<DecoSOP.Components.Library.SearchHitLinks>();
 builder.Services.AddScoped<DecoSOP.Components.Library.RetiredSopCheck>();
+builder.Services.AddScoped<DecoSOP.Components.Library.FolderSections>();
 builder.Services.AddScoped<DecoSOP.Components.Library.SidebarViewModel>();
 
 builder.Services.AddHttpContextAccessor();

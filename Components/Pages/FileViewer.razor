@@ -11,6 +11,7 @@
 @inject IJSRuntime JS
 @inject DecoSOP.Services.Library.OfficialCopyLookup Sops
 @inject RetiredSopCheck Retired
+@inject FolderSections Folders
 @implements IDisposable
 
 @if (IsSop)
@@ -257,12 +258,12 @@ else
         }
     }
 
-    private void GoBack()
+    // Back goes to the file's section, the same view as the tree (spec §7.1).
+    private async Task GoBack()
     {
-        if (document is not null)
-            Nav.NavigateTo($"/{Prefix}/category/{document.CategoryId}");
-        else
-            Nav.NavigateTo($"/{Prefix}");
+        var area = IsSop ? LibraryArea.Sops : LibraryArea.Docs;
+        var section = document is null ? null : await Folders.HrefAsync(area, document.CategoryId);
+        Nav.NavigateTo(section ?? LibraryLinks.Home(area));
     }
 
     private async Task ToggleFavorite()

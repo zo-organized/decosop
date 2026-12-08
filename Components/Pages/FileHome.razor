@@ -11,6 +11,7 @@
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @inject RetiredSopCheck Retired
+@inject FolderSections Folders
 @implements IDisposable
 
 @if (IsSop)
@@ -35,7 +36,7 @@
                          @oncontextmenu:preventDefault="true">
                         <h3>
                             <FolderIcon Color="@GetCatColor(cat.Id)" />
-                            <a href="@Prefix/category/@cat.Id" class="category-heading-link">@cat.Name</a>
+                            <a href="@FolderHref(cat.Id)" class="category-heading-link">@cat.Name</a>
                             @if (IsCatPinned(cat.Id)) { <span class="pin-icon" title="Pinned">&#128204;</span> }
                             <button class="btn-star starred" title="Remove from favorites"
                                     @onclick="() => ToggleFavorite(CatEntity, cat.Id)">&#9733;</button>
@@ -89,7 +90,7 @@
                      @oncontextmenu:preventDefault="true">
                     <h3>
                         <FolderIcon Color="@GetCatColor(card.Id)" />
-                        <a href="@Prefix/category/@card.Id" class="category-heading-link">@card.Name</a>
+                        <a href="@FolderHref(card.Id)" class="category-heading-link">@card.Name</a>
                         <span class="text-muted small">(@card.TotalDocCount)</span>
                         @if (IsCatPinned(card.Id)) { <span class="pin-icon" title="Pinned">&#128204;</span> }
                         <button class="btn-star @(IsCatFavorited(card.Id) ? "starred" : "")"
@@ -201,12 +202,17 @@
             cat.Documents.Where(d => !hidden.Contains(d.Id)).OrderBy(d => d.SortOrder)
                 .Select(d => new DocVM(d.Id, d.Title, d.FileName, d.FileSize)).ToList())).ToList();
 
+    // Cards open the folder's Library section, the same view as the tree (spec §7.1).
+    private IReadOnlyDictionary<int, string> folderHrefs = new Dictionary<int, string>();
+    private string FolderHref(int folderId) => folderHrefs.GetValueOrDefault(folderId) ?? $"{Prefix}/category/{folderId}";
+
     private async Task LoadDataAsync()
     {
         try
         {
             await Task.Run(async () =>
             {
+                folderHrefs = await Folders.HrefsAsync(IsSop ? LibraryArea.Sops : LibraryArea.Docs);
                 if (IsSop)
                 {
                     var retired = await Retired.RetiredSopFileIdsAsync();

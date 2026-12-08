@@ -167,6 +167,13 @@ internal sealed class SopBinder : IDisposable
         return await FolderReconciler.ReconcileAsync<SopCategory, SopFile>(db, Root, nameof(SopCategory), nameof(SopFile));
     }
 
+    /// <summary>Runs the real folder sync over <see cref="DocsRoot"/> (the Docs catalog).</summary>
+    public async Task<FolderReconciler.Result> SyncDocsAsync()
+    {
+        await using var db = CatalogDb.CreateDbContext();
+        return await FolderReconciler.ReconcileAsync<DocumentCategory, OfficeDocument>(db, DocsRoot, nameof(DocumentCategory), nameof(OfficeDocument));
+    }
+
     public async Task<SopFile> CatalogFileAsync(string relPath)
     {
         await using var db = CatalogDb.CreateDbContext();

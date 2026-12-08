@@ -18,6 +18,13 @@ public sealed class SectionNode
     /// <summary>The synced folder's catalog ID, when the section exists on disk (for pins, colours and Favorites).</summary>
     public int? CatalogFolderId { get; internal set; }
 
+    /// <summary>
+    /// Every catalog folder merged into this section (usually one; two rows whose names differ only
+    /// in case share a section), so an old link to any of them opens it.
+    /// </summary>
+    public IReadOnlyList<int> CatalogFolderIds => _catalogFolderIds;
+    internal readonly List<int> _catalogFolderIds = [];
+
     public IReadOnlyList<SectionNode> Children => _children;
     internal readonly List<SectionNode> _children = [];
 }
@@ -64,6 +71,7 @@ public sealed class SectionTree
         {
             var node = Ensure(folder.Path);
             node.CatalogFolderId ??= folder.CatalogFolderId;
+            if (folder.CatalogFolderId is int id) node._catalogFolderIds.Add(id);
         }
 
         Sort(roots);

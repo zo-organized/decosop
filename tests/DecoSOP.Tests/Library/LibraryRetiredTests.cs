@@ -133,6 +133,26 @@ public sealed class LibraryRetiredTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task OverwritingTheWordFileInPlace_KeepsTheCatalogId_SoTheSopStaysRetired()
+    {
+        // Someone saves new contents over the retired SOP's Word file: same path, same catalog row.
+        await _s.WriteAsync("Surgery/Sterilization.docx", SopBinder.Docx("Rewritten sterilization steps"));
+        File.SetLastWriteTimeUtc(WordPath, DateTime.UtcNow.AddMinutes(5));
+        await _s.B.SyncAsync();
+        Assert.Equal(_s.AcceptedFile, (await _s.B.CatalogFileAsync("Surgery/Sterilization.docx")).Id);
+
+        // Browsing, search and lists still leave it out.
+        var surgery = await _s.ContentsAsync(LibraryScene.Surgery);
+        Assert.DoesNotContain(surgery.Items, i => i.Ref == new ItemRef(ItemOrigin.SyncedFile, _s.AcceptedFile));
+        Assert.Contains((SearchDb.ModuleSop, _s.AcceptedFile), await _s.B.HitLinks.HiddenAsync());
+        Assert.Empty(await _lists.GetItemsAsync(UserListService.FavoritesKey));
+
+        // The viewer, download and preview addresses still say retired (the API answers 410).
+        Assert.True(await _s.B.RetiredCheck.IsRetiredFileAsync(LibraryArea.Sops, _s.AcceptedFile));
+        Assert.True(await _s.B.RetiredCheck.IsRetiredPageAsync(LibraryArea.Sops, _s.AcceptedPage));
+    }
+
+    [Fact]
     public async Task ADifferentWordFileLaterPutAtTheSamePath_OpensNormally()
     {
         // The retired file goes, then a new Word file arrives at the same path: a new catalog ID.
@@ -148,6 +168,9 @@ public sealed class LibraryRetiredTests : IAsyncLifetime
         Assert.StartsWith("ms-word:", _s.B.Links.Href(row.PrimaryAction.Target));
         Assert.Equal($"/sops/{fresh}", _s.B.Links.Href(row.Destination));
         Assert.False(await _s.B.RetiredCheck.IsRetiredFileAsync(LibraryArea.Sops, fresh));
+        var hidden = await _s.B.HitLinks.HiddenAsync();
+        Assert.DoesNotContain((SearchDb.ModuleSop, fresh), hidden);           // search shows the new file
+        Assert.Contains((SearchDb.ModuleSop, _s.AcceptedFile), hidden);
 
         // An old bookmark to the retired file's ID still says retired.
         Assert.True(await _s.B.RetiredCheck.IsRetiredFileAsync(LibraryArea.Sops, _s.AcceptedFile));

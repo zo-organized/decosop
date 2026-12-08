@@ -212,4 +212,18 @@ public sealed class LibraryDomainTests
         var contents = SectionContents.Compose(new SectionKey(LibraryArea.Sops, SurgeryForms), [], []);
         Assert.Equal(SurgeryForms, Assert.Single(contents.Groups).Path);
     }
+
+    [Fact]
+    public void ASectionKeepsEveryCatalogFolderMergedIntoIt_SoAnOldLinkToAnyOfThemOpensIt()
+    {
+        var tree = SectionTree.Merge(LibraryArea.Sops,
+        [
+            new SectionFolder(SectionPath.Of("Surgery"), 4),
+            new SectionFolder(SectionPath.Of("surgery"), 9),     // a second row whose name differs only in case
+            new SectionFolder(SectionPath.Of("Surgery")),        // the Binder section of the same name
+        ]);
+        var node = Assert.Single(tree.Roots);
+        Assert.Equal(4, node.CatalogFolderId);
+        Assert.Equal([4, 9], node.CatalogFolderIds);
+    }
 }

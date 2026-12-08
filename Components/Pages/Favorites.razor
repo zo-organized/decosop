@@ -5,6 +5,7 @@
 @inject DataCacheService Cache
 @inject ContextMenuState MenuState
 @inject RetiredSopCheck Retired
+@inject FolderSections Folders
 @implements IDisposable
 
 <PageTitle>Favorites - DecoLibrary</PageTitle>
@@ -66,7 +67,7 @@
                          @oncontextmenu="(e) => MenuState.Show(e.ClientX, e.ClientY, cat.Id, cat.Name, true, IsPinned(prefs, cat.Id), GetColor(prefs, cat.Id), type)"
                          @oncontextmenu:preventDefault="true">
                         <h3>
-                            <FolderIcon Color="@GetColor(prefs, cat.Id)" /><a href="@prefix/category/@cat.Id" class="category-heading-link">@cat.Name</a>
+                            <FolderIcon Color="@GetColor(prefs, cat.Id)" /><a href="@FolderHref(prefix, cat.Id)" class="category-heading-link">@cat.Name</a>
                             <button class="btn-star starred" title="Remove from favorites"
                                     @onclick="() => ToggleFavorite(catEntity, cat.Id)">&#9733;</button>
                         </h3>
@@ -103,12 +104,20 @@
         return Task.CompletedTask;
     }
 
+    // A favorite folder opens its Library section, the same view as the tree (spec §7.1).
+    private IReadOnlyDictionary<int, string> sopFolderHrefs = new Dictionary<int, string>();
+    private IReadOnlyDictionary<int, string> docFolderHrefs = new Dictionary<int, string>();
+    private string FolderHref(string prefix, int folderId)
+        => (prefix == "sops" ? sopFolderHrefs : docFolderHrefs).GetValueOrDefault(folderId) ?? $"/{prefix}/category/{folderId}";
+
     private async Task LoadDataAsync()
     {
         try
         {
             await Task.Run(async () =>
             {
+                sopFolderHrefs = await Folders.HrefsAsync(LibraryArea.Sops);
+                docFolderHrefs = await Folders.HrefsAsync(LibraryArea.Docs);
                 sopFavCats = await Cache.GetSopFavoriteCategoriesAsync();
                 // Retired SOPs are hidden from lists; the favorite itself is kept (D12, D14).
                 var retired = await Retired.RetiredSopFileIdsAsync();
