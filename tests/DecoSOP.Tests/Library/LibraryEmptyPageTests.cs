@@ -59,18 +59,42 @@ public sealed class LibraryEmptyPageTests
     [Fact]
     public async Task AnEmptyEditorIsNotAskedForAStream_ItReadsAsAnEmptyBody()
     {
-        var js = new FakeJs(hasContent: false, getContent: () => throw new InvalidOperationException("no stream for an empty editor"));
+        var js = new FakeJs(state: "empty", getContent: () => throw new InvalidOperationException("no stream for an empty editor"));
         var content = await new EditorContentReader(js).ReadAsync("online-editor", 1000);
 
         Assert.True(content.Succeeded);
         Assert.Equal("", content.Html);
-        Assert.Equal([("onlineEditor.hasContent", (object?)"online-editor")], js.Calls);
+        Assert.Equal([("onlineEditor.contentState", (object?)"online-editor")], js.Calls);
     }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData(null)]
+    [InlineData("something new")]
+    public async Task AMissingEditor_IsNeverTakenForAnEmptyOne_NothingIsSaved(string? state)
+    {
+        // Not loaded yet, or its script failed: the page's text must not be replaced with "".
+        var js = new FakeJs(state: state, getContent: () => throw new InvalidOperationException("never read a missing editor"));
+        var content = await new EditorContentReader(js).ReadAsync("online-editor", 1000);
+
+        Assert.False(content.Succeeded);
+        Assert.Equal(EditorContentReader.EditorMissing, content.Error);
+        Assert.Equal(["onlineEditor.contentState"], js.Calls.Select(c => c.Item1));
+    }
+
+    [Theory]
+    [InlineData("empty", EditorContentState.Empty)]
+    [InlineData("content", EditorContentState.Content)]
+    [InlineData("missing", EditorContentState.Missing)]
+    [InlineData("", EditorContentState.Missing)]
+    [InlineData(null, EditorContentState.Missing)]
+    public void OnlyEmptyAndContentAreTrusted(string? state, EditorContentState expected)
+        => Assert.Equal(expected, EditorContentReader.ParseState(state));
 
     [Fact]
     public async Task AnEditorThatCantBeRead_GivesAMessage_NotACrash()
     {
-        var js = new FakeJs(hasContent: true, getContent: () => throw new JSException("Length must be a positive value."));
+        var js = new FakeJs(state: "content", getContent: () => throw new JSException("Length must be a positive value."));
         var content = await new EditorContentReader(js).ReadAsync("online-editor", 1000);
 
         Assert.False(content.Succeeded);
@@ -82,19 +106,19 @@ public sealed class LibraryEmptyPageTests
     public async Task TheEditorsHtml_IsReadFromTheStream_AndTheStreamIsReleased()
     {
         var stream = new FakeStream("<p>Wash hands. Ça va.</p>");
-        var js = new FakeJs(hasContent: true, getContent: () => stream);
+        var js = new FakeJs(state: "content", getContent: () => stream);
         var content = await new EditorContentReader(js).ReadAsync("online-editor", 1000);
 
         Assert.True(content.Succeeded);
         Assert.Equal("<p>Wash hands. Ça va.</p>", content.Html);
         Assert.True(stream.Disposed);
-        Assert.Equal(["onlineEditor.hasContent", "onlineEditor.getContent"], js.Calls.Select(c => c.Item1));
+        Assert.Equal(["onlineEditor.contentState", "onlineEditor.getContent"], js.Calls.Select(c => c.Item1));
     }
 
     [Fact]
-    public async Task AnEditorThatCantSayWhetherItHasContent_GivesAMessageToo()
+    public async Task AnEditorThatCantSayWhatItHolds_GivesAMessageToo()
     {
-        var js = new FakeJs(hasContentError: new JSException("tinymce is not defined"), getContent: () => null);
+        var js = new FakeJs(stateError: new JSException("tinymce is not defined"), getContent: () => null);
         var content = await new EditorContentReader(js).ReadAsync("online-editor", 1000);
         Assert.False(content.Succeeded);
         Assert.Contains("tinymce is not defined", content.Error);
@@ -180,8 +204,8 @@ public sealed class LibraryEmptyPageTests
 
     // ---- Fakes ----
 
-    /// <summary>The editor's two calls: hasContent (or its failure) and getContent (the stream, or a failure).</summary>
-    private sealed class FakeJs(Func<object?> getContent, bool hasContent = true, JSException? hasContentError = null) : IJSRuntime
+    /// <summary>The editor's two calls: contentState (or its failure) and getContent (the stream, or a failure).</summary>
+    private sealed class FakeJs(Func<object?> getContent, string? state = "content", JSException? stateError = null) : IJSRuntime
     {
         public List<(string, object?)> Calls { get; } = [];
 
@@ -193,8 +217,8 @@ public sealed class LibraryEmptyPageTests
             Calls.Add((identifier, args?.FirstOrDefault()));
             return identifier switch
             {
-                "onlineEditor.hasContent" when hasContentError is not null => throw hasContentError,
-                "onlineEditor.hasContent" => ValueTask.FromResult((TValue)(object)hasContent),
+                "onlineEditor.contentState" when stateError is not null => throw stateError,
+                "onlineEditor.contentState" => ValueTask.FromResult((TValue)(object?)state!),
                 "onlineEditor.getContent" => ValueTask.FromResult((TValue)getContent()!),
                 _ => throw new InvalidOperationException($"Unexpected call {identifier}"),
             };

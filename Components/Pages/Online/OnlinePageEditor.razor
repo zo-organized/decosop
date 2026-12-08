@@ -11,6 +11,7 @@
 @inject RetiredSopCheck Retired
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject EditorContentReader EditorReader
 @implements IAsyncDisposable
 
 <PageTitle>@(IsNew ? "New page" : $"Edit {title}") - DecoLibrary</PageTitle>
@@ -247,7 +248,7 @@ else
         error = null;
         try
         {
-            var content = await new EditorContentReader(JS).ReadAsync(HostId, OnlineHtml.MaxHtmlChars * 4L);
+            var content = await EditorReader.ReadAsync(HostId, OnlineHtml.MaxHtmlChars * 4L);
             if (!content.Succeeded)
             {
                 error = content.Error;

@@ -104,9 +104,11 @@ window.onlineEditor = (function () {
 
         // Asked before getContent: an empty editor can't send its content as a stream (a
         // zero-length stream, or none at all, fails inside Blazor), so .NET reads "" instead.
-        hasContent: function (hostId) {
+        // "missing" (no editor on the page) is never taken for "empty": nothing is saved then.
+        contentState: function (hostId) {
             var ed = window.tinymce && tinymce.get(hostId + '-area');
-            return !!(ed && ed.getContent());
+            if (!ed || !ed.initialized) return 'missing';
+            return ed.getContent() ? 'content' : 'empty';
         },
 
         isDirty: function (hostId) {
