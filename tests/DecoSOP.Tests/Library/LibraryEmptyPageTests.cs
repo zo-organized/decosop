@@ -173,6 +173,44 @@ public sealed class LibraryEmptyPageTests
         Assert.False(await EmptyAsync());
     }
 
+    // ---- Together with read first (PR 11) ----
+
+    [Fact]
+    public async Task AnEmptyPage_ShowsOnceMarkedEmptyWithNoButton_OpensToRead_OffersEditPage_AndAMissingEditorSavesNothing()
+    {
+        using var s = await LibraryScene.CreateAsync();
+        var page = await s.B.Writer().CreateAsync(OnlineModule.Sop, s.SurgerySection, "Instrument tray (to write)", "");
+        var before = await s.B.PageAsync(page.Id);
+
+        // The middle column: the page once, marked "Empty", and a row has nothing but its read link.
+        var selection = new LibrarySelection();
+        selection.Follow("http://decolibrary" + LibraryLinks.SectionHref(new SectionKey(LibraryArea.Sops, LibraryScene.Surgery)));
+        var column = new SectionContentsViewModel(s.B.SectionContents, selection, s.B.Links);
+        await column.LoadAsync();
+        var row = Assert.Single(column.Groups.SelectMany(g => g.Items), i => i.Title == "Instrument tray (to write)");
+        Assert.Equal(SectionContentsViewModel.EmptyMarker, row.Marker);
+        Assert.Equal(["Ref", "Title", "Type", "TypeLabel", "Href", "Marker"], typeof(SectionItemRow).GetProperties().Select(p => p.Name));
+
+        // Selecting it opens the page to read; Edit page is the reading pane's explicit action.
+        Assert.StartsWith($"/online/sops/page/{page.Id}", row.Href);
+        Assert.DoesNotContain("/edit", row.Href);
+        var item = (await s.ContentsAsync(LibraryScene.Surgery)).Items.Single(i => i.Ref == new ItemRef(ItemOrigin.BinderPage, page.Id));
+        Assert.True(item.IsEmpty);
+        Assert.True(LibraryItemRules.IsReadOnly(item.Destination));
+        var edit = Assert.Single(item.EditActions);
+        Assert.Equal(ItemActionKind.EditPage, edit.Kind);
+        Assert.Equal($"/online/sops/page/{page.Id}/edit", s.B.Links.Href(edit.Target));
+
+        // Save with the editor missing: the editor reads nothing, so it saves nothing (OnlinePageEditor
+        // returns on a failed read before calling the writer) and the page is as it was.
+        var js = new FakeJs(state: "missing", getContent: () => throw new InvalidOperationException("never read a missing editor"));
+        var content = await new EditorContentReader(js).ReadAsync("online-editor", 1000);
+        Assert.False(content.Succeeded);
+        Assert.Equal(EditorContentReader.EditorMissing, content.Error);
+        var after = await s.B.PageAsync(page.Id);
+        Assert.Equal((before.Html, before.Version), (after.Html, after.Version));
+    }
+
     // ---- The marker (view model, on fakes) ----
 
     [Fact]
