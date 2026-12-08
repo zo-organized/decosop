@@ -111,6 +111,7 @@ builder.Services.AddScoped<Library.Application.Abstractions.ILibraryCatalog, Dec
 builder.Services.AddScoped<Library.Application.Abstractions.IBinderSections, DecoSOP.Services.Library.BinderLibrarySections>();
 builder.Services.AddScoped<Library.Application.Abstractions.ISopStandings, DecoSOP.Services.Library.SopStandingsReader>();
 builder.Services.AddScoped<Library.Application.Abstractions.ILibraryFolders, DecoSOP.Services.Library.CatalogFolders>();
+builder.Services.AddSingleton<Library.Application.Abstractions.IFilePreviews, DecoSOP.Services.Library.FilePreviewSupport>();
 builder.Services.AddSingleton(_ => new DecoSOP.Components.Library.LibraryLinks(new DecoSOP.Components.Library.OfficeLinkSettings(
     SopFileService.OpenBase, SopFileService.SyncRoot ?? Path.Combine(SopFileService.DataDirectory, SopFileService.FallbackDirName),
     DocumentService.OpenBase, DocumentService.SyncRoot ?? Path.Combine(DocumentService.DataDirectory, DocumentService.FallbackDirName))));
@@ -120,6 +121,7 @@ builder.Services.AddScoped<DecoSOP.Components.Library.SectionTreeViewModel>();
 builder.Services.AddScoped<DecoSOP.Components.Library.SectionContentsViewModel>();
 builder.Services.AddScoped<DecoSOP.Components.Library.EditorContentReader>();
 builder.Services.AddScoped<DecoSOP.Components.Library.NewSubfolderViewModel>();
+builder.Services.AddTransient<DecoSOP.Components.Library.FileReadingViewModel>();
 builder.Services.AddScoped<DecoSOP.Components.Library.ListPanelViewModel>();
 builder.Services.AddScoped<DecoSOP.Components.Library.SearchHitLinks>();
 builder.Services.AddScoped<DecoSOP.Components.Library.RetiredSopCheck>();

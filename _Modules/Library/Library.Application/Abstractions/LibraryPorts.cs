@@ -19,6 +19,25 @@ public interface ILibraryCatalog
 
     /// <summary>The files in a section and all its subsections, and the section's own folder.</summary>
     Task<CatalogSection> GetFilesAsync(LibraryArea area, SectionPath within, CancellationToken ct = default);
+
+    /// <summary>One file by its catalog ID, placed in its section, or null when the catalog has no such file.</summary>
+    Task<CatalogFile?> GetFileAsync(LibraryArea area, int fileId, CancellationToken ct = default);
+}
+
+/// <summary>
+/// What the server can do to preview synced files, implemented by the host over the synced folders
+/// and today's LibreOffice conversion. Nothing here launches an app or sends a download.
+/// </summary>
+public interface IFilePreviews
+{
+    /// <summary>Whether the file is on the server's disk.</summary>
+    Task<bool> SourceExistsAsync(LibraryArea area, string relativePath, CancellationToken ct = default);
+
+    /// <summary>Whether the converter that turns Office files into PDFs (LibreOffice) is installed.</summary>
+    bool ConverterAvailable { get; }
+
+    /// <summary>Makes (or reuses) the file's PDF preview; false when the converter couldn't read the file.</summary>
+    Task<bool> ConvertAsync(LibraryArea area, CatalogFile file, CancellationToken ct = default);
 }
 
 /// <summary>

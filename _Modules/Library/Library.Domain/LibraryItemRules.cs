@@ -1,10 +1,15 @@
 namespace Library.Domain;
 
 /// <summary>
-/// The Library's rules for what an item is, where it opens and which buttons it gets
-/// (spec §6.1, §6.2, §7.2), decided from stored state alone. Browsing, search and lists all use
+/// The Library's rules for what an item is, where it opens and how it is edited (spec §6.1, §6.2,
+/// §7.2), decided from stored state alone. Browsing, search and lists all use
 /// <see cref="DestinationOf(BinderPage)"/> and <see cref="DestinationOf(SyncedFile)"/>, so the same
 /// item always opens in the same place.
+/// <para>
+/// Read first: every destination is a place to read (a Binder page, or the file viewer's preview),
+/// never the editor, a desktop app or a download. Editing is an explicit action inside that
+/// reading pane (<see cref="EditActionsOf(SyncedFile)"/>, and Edit page on a page).
+/// </para>
 /// </summary>
 public static class LibraryItemRules
 {
@@ -47,6 +52,39 @@ public static class LibraryItemRules
     /// </summary>
     public static bool IsListed(ItemTarget destination) => destination is not RetiredSopTarget;
 
+    /// <summary>
+    /// Whether a destination only opens something to read. Every destination the rules give is;
+    /// an editor or an Office link is only ever an edit action.
+    /// </summary>
+    public static bool IsReadOnly(ItemTarget destination) => destination is not (PageEditorTarget or OfficeAppTarget);
+
+    /// <summary>
+    /// The reading pane's edit actions for a synced file: its own desktop app for Word, Excel and
+    /// PowerPoint files (an SOP waiting for review included, as its Word file is still the official
+    /// copy), nothing for PDFs, pictures and other files. A file the viewer doesn't show (an
+    /// Official SOP's or a retired SOP's Word original) has none.
+    /// </summary>
+    public static IReadOnlyList<ItemAction> EditActionsOf(SyncedFile file)
+    {
+        if (IsRepresentedByOfficialPage(file) || IsRetired(file.Area, file.Sop)) return [];
+        return file.Kind switch
+        {
+            FileKind.Word => [Office(file, ItemActionKind.EditInWord, OfficeApp.Word)],
+            FileKind.Workbook => [Office(file, ItemActionKind.EditInExcel, OfficeApp.Excel)],
+            FileKind.Presentation => [Office(file, ItemActionKind.EditInPowerPoint, OfficeApp.PowerPoint)],
+            _ => [],
+        };
+    }
+
+    /// <summary>
+    /// Whether the reading pane warns, beside Edit in Word, that saving a changed Word file sends the
+    /// SOP back to be checked: only for the Word original of an SOP waiting for review, whose Binder
+    /// copy was made from the file as it was. Not for an ordinary Word file or an Official SOP's
+    /// page. (When the Reviewed state arrives, the same note extends to it.)
+    /// </summary>
+    public static bool NeedsReReviewNote(LibraryItem item)
+        => item.Type == LibraryItemType.SopAwaitingReview && item.EditActions.Any(a => a.Kind == ItemActionKind.EditInWord);
+
     /// <summary>The page as a browsing row, or null when browsing does not show it (a working copy, or retired).</summary>
     public static LibraryItem? Browse(BinderPage page)
     {
@@ -70,19 +108,17 @@ public static class LibraryItemRules
     {
         if (IsRepresentedByOfficialPage(file) || IsRetired(file.Area, file.Sop)) return null;
 
-        var view = new ItemAction(ItemActionKind.ViewFile, new FileTarget(file.Area, file.FileId));
-        var (type, actions) = file.Kind switch
+        var type = file.Kind switch
         {
-            FileKind.Word when file.Area == LibraryArea.Sops && file.Sop.IsAwaitingReview()
-                => (LibraryItemType.SopAwaitingReview, new[] { Office(file, ItemActionKind.OpenOriginal, OfficeApp.Word), view }),
-            FileKind.Word => (LibraryItemType.WordFile, [Office(file, ItemActionKind.OpenInWord, OfficeApp.Word), view]),
-            FileKind.Workbook => (LibraryItemType.Workbook, [Office(file, ItemActionKind.OpenInExcel, OfficeApp.Excel), view]),
-            FileKind.Presentation => (LibraryItemType.Presentation, [Office(file, ItemActionKind.OpenInPowerPoint, OfficeApp.PowerPoint), view]),
-            FileKind.Pdf => (LibraryItemType.Pdf, [view]),
-            FileKind.Image => (LibraryItemType.Image, [view]),
-            _ => (LibraryItemType.OtherFile, [view]),
+            FileKind.Word when file.Area == LibraryArea.Sops && file.Sop.IsAwaitingReview() => LibraryItemType.SopAwaitingReview,
+            FileKind.Word => LibraryItemType.WordFile,
+            FileKind.Workbook => LibraryItemType.Workbook,
+            FileKind.Presentation => LibraryItemType.Presentation,
+            FileKind.Pdf => LibraryItemType.Pdf,
+            FileKind.Image => LibraryItemType.Image,
+            _ => LibraryItemType.OtherFile,
         };
-        return new LibraryItem(file.Ref, file.Title, file.Section, type, DestinationOf(file), actions);
+        return new LibraryItem(file.Ref, file.Title, file.Section, type, DestinationOf(file), EditActionsOf(file));
     }
 
     /// <summary>Retirement belongs to SOP records, so only the SOP area has it (D11).</summary>

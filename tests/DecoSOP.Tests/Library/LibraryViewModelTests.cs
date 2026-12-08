@@ -97,7 +97,7 @@ public sealed class LibraryViewModelTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task TheMiddleColumnShowsTheSectionWithButtonsByType_AndSubsectionsCollapse()
+    public async Task TheMiddleColumnShowsTheSectionWithTypesAndReadLinksOnly_AndSubsectionsCollapse()
     {
         var contents = Contents();
         Go(LibraryLinks.SectionHref(new SectionKey(LibraryArea.Sops, LibraryScene.Surgery)));
@@ -106,10 +106,10 @@ public sealed class LibraryViewModelTests : IAsyncLifetime
         Assert.Equal("Surgery", contents.Title);
         Assert.Equal(["", "Forms"], contents.Groups.Select(g => g.Label));
         var rows = contents.Groups.SelectMany(g => g.Items).ToDictionary(i => i.Title);
-        Assert.Equal(("Official SOP", "Edit page", false), (rows["Sterilization"].TypeLabel, rows["Sterilization"].Primary!.Label, rows["Sterilization"].Primary!.OpensApp));
-        Assert.Equal(("Waiting for review", "Open original", true), (rows["Hand hygiene"].TypeLabel, rows["Hand hygiene"].Primary!.Label, rows["Hand hygiene"].Primary!.OpensApp));
-        Assert.Equal(("Excel", "Open in Excel", true), (rows["Consent log"].TypeLabel, rows["Consent log"].Primary!.Label, rows["Consent log"].Primary!.OpensApp));
-        Assert.StartsWith("ms-excel:", rows["Consent log"].Primary!.Href);   // app links carry no selection
+        Assert.Equal("Official SOP", rows["Sterilization"].TypeLabel);
+        Assert.Equal("Waiting for review", rows["Hand hygiene"].TypeLabel);
+        Assert.Equal("Excel", rows["Consent log"].TypeLabel);
+        Assert.StartsWith($"/sops/{_s.Workbook}?in=", rows["Consent log"].Href);   // opens to read, keeping the section
         Assert.DoesNotContain(rows.Keys, t => t == "Sign-in sheet");
 
         contents.ToggleGroup(LibraryScene.SurgeryForms);

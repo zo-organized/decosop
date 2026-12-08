@@ -49,12 +49,11 @@ public sealed record SyncedFile(
 }
 
 /// <summary>
-/// One row of the Library: what it is, where it opens and which buttons it has. <see cref="IsEmpty"/>
-/// marks a Binder page with no content yet ("Empty").
+/// One item of the Library: what it is, where selecting it opens it to read
+/// (<see cref="Destination"/>), and the edit actions its reading pane offers
+/// (<see cref="EditActions"/>). A row never shows an edit action itself.
+/// <see cref="IsEmpty"/> marks a Binder page with no content yet ("Empty").
 /// </summary>
 public sealed record LibraryItem(
     ItemRef Ref, string Title, SectionPath Section, LibraryItemType Type,
-    ItemTarget Destination, IReadOnlyList<ItemAction> Actions, bool IsEmpty = false)
-{
-    public ItemAction? PrimaryAction => Actions.Count > 0 ? Actions[0] : null;
-}
+    ItemTarget Destination, IReadOnlyList<ItemAction> EditActions, bool IsEmpty = false);
