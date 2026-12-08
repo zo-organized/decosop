@@ -1,0 +1,18 @@
+@page "/sops/section"
+@page "/documents/section"
+@inject NavigationManager Nav
+
+@* The right column while a section is selected and nothing is open yet. The section's contents
+   are in the middle column (MainLayout). The title is read from this page's own URL. *@
+<PageTitle>@Title - DecoLibrary</PageTitle>
+
+<div class="library-section-hint">
+    <h1 class="h4">@Title</h1>
+    <p class="text-muted">Choose a page or file from the list to open it here.</p>
+</div>
+
+@code {
+    private string Title => LibraryLocation.SectionOf(Nav.Uri) is { } key
+        ? key.Path.IsRoot ? SectionContentsViewModel.AreaName(key.Area) : key.Path.Name
+        : "Section";
+}

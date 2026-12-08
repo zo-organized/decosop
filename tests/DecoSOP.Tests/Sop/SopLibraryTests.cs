@@ -68,7 +68,8 @@ public sealed class SopLibraryTests : IDisposable
         await _b.SyncAsync();
 
         Assert.Equal(pageId, (await _b.Lookup.ForSourceAsync(catalogId))!.PageId);   // /sops/{id} shows "now lives in the Binder"
-        Assert.Equal($"/sops/{catalogId}", Assert.Single(await lists.GetItemsAsync(UserListService.ReviewKey)).Href);
+        // The list entry links straight to the page, the same link browsing and search give (spec §7.2).
+        Assert.Equal($"/online/sops/page/{pageId}", Assert.Single(await lists.GetItemsAsync(UserListService.ReviewKey)).Href);
         Assert.Equal(SopState.Official, (await _b.Reader.GetByPageIdAsync(pageId))!.State);
     }
 

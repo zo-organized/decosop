@@ -16,7 +16,7 @@
         @(Layout.SidebarPinned ? "⇤" : "☰")
     </button>
     <a class="app-header-brand" href="">
-        <img src="icon.svg" alt="" width="22" height="22" />DecoSOP
+        <img src="icon.svg" alt="" width="22" height="22" />DecoLibrary
     </a>
     <div class="app-header-notice">
         <UpdateBanner />
@@ -35,7 +35,7 @@
     </nav>
 
     <div class="app-header-user">
-        <button class="user-chip" @onclick="() => userMenuOpen = !userMenuOpen" title="Who is using DecoSOP on this browser">
+        <button class="user-chip" @onclick="() => userMenuOpen = !userMenuOpen" title="Who is using DecoLibrary on this browser">
             &#128100; @(currentUser?.Name ?? "Choose user") &#9662;
         </button>
         @if (userMenuOpen)

@@ -5,10 +5,10 @@
 @inject SearchIndexService SearchIndex
 @inject NavigationManager Nav
 @inject ILogger<Search> Logger
-@inject DecoSOP.Services.Library.OfficialCopyLookup Sops
+@inject DecoSOP.Components.Library.SearchHitLinks HitLinks
 @implements IDisposable
 
-<PageTitle>@(string.IsNullOrWhiteSpace(Query) ? "Search" : $"{Query} - Search") - DecoSOP</PageTitle>
+<PageTitle>@(string.IsNullOrWhiteSpace(Query) ? "Search" : $"{Query} - Search") - DecoLibrary</PageTitle>
 
 <div class="home-container search-page">
     <h1>@(string.IsNullOrWhiteSpace(Query) ? "Search" : $"“{Query}”")</h1>
@@ -232,8 +232,10 @@
         await RefreshStatsAsync();   // so the build banner reflects now, not page-load time
         try
         {
+            // Retired SOPs are left out of search, even while the Word file is still indexed (spec §6.1).
+            var hidden = await HitLinks.HiddenAsync(_cts.Token);
             var found = await SearchIndex.SearchAsync(Query, Module, Ext,
-                skip: (RequestedPage - 1) * PageSize, take: PageSize, ct: _cts.Token);
+                skip: (RequestedPage - 1) * PageSize, take: PageSize, ct: _cts.Token, exclude: hidden);
 
             if (seq != _requestSeq) return;   // a newer query already answered
 
@@ -243,12 +245,12 @@
             if (found.Hits.Count == 0 && found.TotalCount > 0 && RequestedPage > lastPage)
             {
                 found = await SearchIndex.SearchAsync(Query, Module, Ext,
-                    skip: (lastPage - 1) * PageSize, take: PageSize, ct: _cts.Token);
+                    skip: (lastPage - 1) * PageSize, take: PageSize, ct: _cts.Token, exclude: hidden);
                 if (seq != _requestSeq) return;
             }
 
             results = found;
-            redirects = await OfficialRoutesAsync(found.Hits);
+            redirects = await HitLinks.ForAsync(found.Hits);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
@@ -296,25 +298,11 @@
         return string.IsNullOrWhiteSpace(Query) ? url : $"{url}?q={Uri.EscapeDataString(Query)}";
     }
 
-    /// <summary>Hits re-routed by the official-copy rule, keyed by (module, id).</summary>
-    private Dictionary<(string, int), string> redirects = [];
-
     /// <summary>
-    /// The official-copy rule for search (spec §6.2): a hit on an Official SOP's Word file opens
-    /// the page; a hit on an unaccepted working copy opens the Word original instead.
+    /// Where each hit opens, by the Library's destination rule (spec §6.2): a hit on an Official
+    /// SOP's Word file opens the page; a hit on an unaccepted working copy opens the Word original.
     /// </summary>
-    private async Task<Dictionary<(string, int), string>> OfficialRoutesAsync(IReadOnlyList<SearchHit> hits)
-    {
-        var map = new Dictionary<(string, int), string>();
-        var fileIds = hits.Where(h => h.Module == SearchDb.ModuleSop).Select(h => h.FileId).ToList();
-        foreach (var (catalogId, copy) in await Sops.ForSourcesAsync(fileIds))
-            map[(SearchDb.ModuleSop, catalogId)] = DecoSOP.Services.Library.OfficialCopyLookup.PageHref(copy.PageId);
-        var pageIds = hits.Where(h => h.Module == SearchDb.ModuleOnlineSop).Select(h => h.FileId).ToList();
-        foreach (var (pageId, sop) in await Sops.SopsForPagesAsync(pageIds))
-            if (sop.IsWorkingCopy)
-                map[(SearchDb.ModuleOnlineSop, pageId)] = sop.SourceCatalogId is int src ? $"/sops/{src}" : "/review-imports";
-        return map;
-    }
+    private Dictionary<(string Module, int Id), string> redirects = [];
 
     private static string ModuleLabel(string module) => module switch
     {

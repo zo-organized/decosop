@@ -292,32 +292,63 @@ public sealed class SearchIndexService
     /// Run a search. Tries all-terms first and falls back to any-term when that finds nothing,
     /// so a query with one unusual word returns something useful instead of an empty page.
     /// </summary>
+    /// <param name="exclude">
+    /// Items never to return, as (module, id): retired SOPs (spec §6.1). They are left out inside the
+    /// query, so the count, the pages and the facets all agree.
+    /// </param>
     public async Task<SearchResults> SearchAsync(string rawQuery, string? moduleFilter = null,
-        string? extensionFilter = null, int skip = 0, int take = 50, CancellationToken ct = default)
+        string? extensionFilter = null, int skip = 0, int take = 50, CancellationToken ct = default,
+        IReadOnlyCollection<(string Module, int Id)>? exclude = null)
     {
         var parsed = SearchQueryParser.Parse(rawQuery);
         if (parsed.IsEmpty)
             return new SearchResults([], 0, false, new Dictionary<string, int>(), new Dictionary<string, int>());
 
-        var results = await RunAsync(parsed.MatchAll, moduleFilter, extensionFilter, skip, take, false, ct);
+        var excluded = Exclusion.Of(exclude);
+        var results = await RunAsync(parsed.MatchAll, moduleFilter, extensionFilter, skip, take, false, excluded, ct);
         if (results.TotalCount == 0 && parsed.Terms.Count > 1)
-            results = await RunAsync(parsed.MatchAny, moduleFilter, extensionFilter, skip, take, true, ct);
+            results = await RunAsync(parsed.MatchAny, moduleFilter, extensionFilter, skip, take, true, excluded, ct);
 
         return results;
     }
 
+    /// <summary>
+    /// "AND NOT ((Module = @x0 AND FileId IN (1,2)) OR ...)". Modules are bound as parameters; the
+    /// IDs are integers, written out as such.
+    /// </summary>
+    private sealed record Exclusion(string Sql, IReadOnlyList<string> Modules)
+    {
+        public static readonly Exclusion None = new("", []);
+
+        public static Exclusion Of(IReadOnlyCollection<(string Module, int Id)>? items)
+        {
+            if (items is null || items.Count == 0) return None;
+            var byModule = items.GroupBy(i => i.Module).ToList();
+            var parts = byModule.Select((g, n) =>
+                $"(Module = @x{n} AND CAST(FileId AS INTEGER) IN ({string.Join(",", g.Select(i => i.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)).Distinct())}))");
+            return new($" AND NOT ({string.Join(" OR ", parts)})", byModule.Select(g => g.Key).ToList());
+        }
+
+        public void Bind(SqliteCommand cmd)
+        {
+            for (var n = 0; n < Modules.Count; n++) cmd.Parameters.AddWithValue($"@x{n}", Modules[n]);
+        }
+    }
+
     private async Task<SearchResults> RunAsync(string match, string? moduleFilter,
-        string? extensionFilter, int skip, int take, bool broadened, CancellationToken ct)
+        string? extensionFilter, int skip, int take, bool broadened, Exclusion excluded, CancellationToken ct)
     {
         var filter = new StringBuilder();
         if (!string.IsNullOrEmpty(moduleFilter)) filter.Append(" AND Module = @module");
         if (!string.IsNullOrEmpty(extensionFilter)) filter.Append(" AND Ext = @ext");
+        filter.Append(excluded.Sql);
 
         void Bind(SqliteCommand cmd)
         {
             cmd.Parameters.AddWithValue("@match", match);
             if (!string.IsNullOrEmpty(moduleFilter)) cmd.Parameters.AddWithValue("@module", moduleFilter);
             if (!string.IsNullOrEmpty(extensionFilter)) cmd.Parameters.AddWithValue("@ext", extensionFilter);
+            excluded.Bind(cmd);
         }
 
         await using var conn = await _db.OpenAsync(ct);
@@ -361,19 +392,20 @@ public sealed class SearchIndexService
             total = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
         }
 
-        var byModule = await FacetAsync(conn, "Module", match, moduleFilter, extensionFilter, ct);
-        var byExt = await FacetAsync(conn, "Ext", match, moduleFilter, null, ct);
+        var byModule = await FacetAsync(conn, "Module", match, moduleFilter, extensionFilter, excluded, ct);
+        var byExt = await FacetAsync(conn, "Ext", match, moduleFilter, null, excluded, ct);
 
         return new SearchResults(hits, total, broadened, byModule, byExt);
     }
 
     private static async Task<Dictionary<string, int>> FacetAsync(SqliteConnection conn, string column,
-        string match, string? moduleFilter, string? extensionFilter, CancellationToken ct)
+        string match, string? moduleFilter, string? extensionFilter, Exclusion excluded, CancellationToken ct)
     {
         var filter = new StringBuilder();
         // A facet never constrains on its own column, or every bucket but the selected one reads zero.
         if (!string.IsNullOrEmpty(moduleFilter) && column != "Module") filter.Append(" AND Module = @module");
         if (!string.IsNullOrEmpty(extensionFilter) && column != "Ext") filter.Append(" AND Ext = @ext");
+        filter.Append(excluded.Sql);
 
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = $"""
@@ -384,6 +416,7 @@ public sealed class SearchIndexService
         cmd.Parameters.AddWithValue("@match", match);
         if (!string.IsNullOrEmpty(moduleFilter) && column != "Module") cmd.Parameters.AddWithValue("@module", moduleFilter);
         if (!string.IsNullOrEmpty(extensionFilter) && column != "Ext") cmd.Parameters.AddWithValue("@ext", extensionFilter);
+        excluded.Bind(cmd);
 
         var map = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         await using var reader = await cmd.ExecuteReaderAsync(ct);

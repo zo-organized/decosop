@@ -21,6 +21,11 @@ using Sop.Application.Commands.SaveSopPage;
 using Sop.Application.Queries;
 using Sop.Application.Queries.GetOfficialCopies;
 using Sop.Application.Queries.GetSopsForPages;
+using Sop.Application.Queries.GetSopsForSources;
+using DecoSOP.Components.Library;
+using Library.Application.Queries.GetItemDestinations;
+using Library.Application.Queries.GetSectionContents;
+using Library.Application.Queries.GetSectionTree;
 using SopDi = Sop.Infrastructure.DependencyInjection;
 
 namespace DecoSOP.Tests.Sop;
@@ -42,6 +47,9 @@ internal sealed class SopBinder : IDisposable
     public ISopUnitOfWork Uow { get; }
     public ISopReader Reader { get; }
     public Notifier Notify { get; } = new();
+
+    /// <summary>The app-wide "something changed" signal that list services in a circuit listen to.</summary>
+    public SyncNotificationService Sync { get; } = new();
     public ISourceFileCatalog Catalog { get; set; }
     public OnlineFactory Online { get; }
     public CatalogFactory CatalogDb { get; }
@@ -71,6 +79,20 @@ internal sealed class SopBinder : IDisposable
     public OfficialCopyLookup Lookup => new(new GetOfficialCopiesQueryHandler(Reader), SopsForPages);
     public OnlineBinderService Binder => new(Online, new SyncNotificationService());
 
+    // ---- the Library module, wired like the app ----
+    public string DocsRoot => Path.Combine(Dir, "Docs");
+    public SopStandingsReader Standings => new(SopsForPages, new GetSopsForSourcesQueryHandler(Reader),
+        new global::Sop.Application.Queries.GetRetiredSops.GetRetiredSopsQueryHandler(Reader));
+    public CatalogLibrary LibraryCatalog => new(CatalogDb);
+    public BinderLibrarySections LibraryBinder => new(Online);
+    public GetSectionTreeQueryHandler SectionTree => new(LibraryCatalog, LibraryBinder);
+    public GetSectionContentsQueryHandler SectionContents => new(LibraryCatalog, LibraryBinder, Standings);
+    public GetItemDestinationsQueryHandler Destinations => new(Standings);
+    public global::Library.Application.Queries.GetRetiredItems.GetRetiredItemsQueryHandler RetiredItems => new(Standings);
+    public RetiredSopCheck RetiredCheck => new(Destinations, RetiredItems);
+    public SearchHitLinks HitLinks => new(Destinations, Links, RetiredCheck);
+    public LibraryLinks Links => new(new OfficeLinkSettings(null, Root, null, DocsRoot));
+
     public ClientIdentityService Identity(int? userId = null)
     {
         var http = new DefaultHttpContext();
@@ -92,7 +114,7 @@ internal sealed class SopBinder : IDisposable
         var db = CatalogDb.CreateDbContext();
         var prefs = new UserPreferenceService(db, identity);
         var cache = new DataCacheService(new SopFileService(db), new DocumentService(db), prefs, db);
-        return new UserListService(CatalogDb, Online, prefs, cache, identity, new ContextMenuState(), Lookup);
+        return new UserListService(CatalogDb, Online, prefs, cache, identity, new ContextMenuState(), Destinations, Links, RetiredItems, Sync);
     }
 
     // ---- seeding ----
@@ -143,6 +165,13 @@ internal sealed class SopBinder : IDisposable
     {
         await using var db = CatalogDb.CreateDbContext();
         return await FolderReconciler.ReconcileAsync<SopCategory, SopFile>(db, Root, nameof(SopCategory), nameof(SopFile));
+    }
+
+    /// <summary>Runs the real folder sync over <see cref="DocsRoot"/> (the Docs catalog).</summary>
+    public async Task<FolderReconciler.Result> SyncDocsAsync()
+    {
+        await using var db = CatalogDb.CreateDbContext();
+        return await FolderReconciler.ReconcileAsync<DocumentCategory, OfficeDocument>(db, DocsRoot, nameof(DocumentCategory), nameof(OfficeDocument));
     }
 
     public async Task<SopFile> CatalogFileAsync(string relPath)

@@ -46,6 +46,7 @@
     <!-- The Sop business module and the shared kernel (spec §4.1). They live under _Modules and
          _Core, which the globs above exclude so this Web SDK project doesn't compile them twice. -->
     <ProjectReference Include="_Modules\Sop\Sop.Infrastructure\Sop.Infrastructure.csproj" />
+    <ProjectReference Include="_Modules\Library\Library.Application\Library.Application.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,0 +1,103 @@
+namespace Library.Domain;
+
+/// <summary>
+/// The Library's rules for what an item is, where it opens and which buttons it gets
+/// (spec §6.1, §6.2, §7.2), decided from stored state alone. Browsing, search and lists all use
+/// <see cref="DestinationOf(BinderPage)"/> and <see cref="DestinationOf(SyncedFile)"/>, so the same
+/// item always opens in the same place.
+/// </summary>
+public static class LibraryItemRules
+{
+    /// <summary>
+    /// A page opens itself, except an unaccepted import's working copy: staff are sent to its Word
+    /// original, and the working copy is reached only through Review imports. A retired SOP's page
+    /// opens as retired.
+    /// </summary>
+    public static ItemTarget DestinationOf(BinderPage page)
+        => DestinationOfPage(page.Area, page.PageId, page.Sop, page.SourceFileId);
+
+    /// <summary>
+    /// A file opens in the viewer, except an Official SOP's Word original (that opens the official
+    /// page) and a retired SOP's Word original (that opens as retired).
+    /// </summary>
+    public static ItemTarget DestinationOf(SyncedFile file)
+        => DestinationOfFile(file.Area, file.FileId, file.Sop, file.SopPageId);
+
+    /// <inheritdoc cref="DestinationOf(BinderPage)"/>
+    public static ItemTarget DestinationOfPage(LibraryArea area, int pageId, SopStanding sop, int? sourceFileId)
+    {
+        if (IsRetired(area, sop)) return new RetiredSopTarget(area, new ItemRef(ItemOrigin.BinderPage, pageId));
+        return area == LibraryArea.Sops && sop.IsAwaitingReview()
+            ? sourceFileId is int file ? new FileTarget(LibraryArea.Sops, file) : ReviewImportsTarget.Instance
+            : new PageTarget(area, pageId);
+    }
+
+    /// <inheritdoc cref="DestinationOf(SyncedFile)"/>
+    public static ItemTarget DestinationOfFile(LibraryArea area, int fileId, SopStanding sop, int? sopPageId)
+    {
+        if (IsRetired(area, sop)) return new RetiredSopTarget(area, new ItemRef(ItemOrigin.SyncedFile, fileId));
+        return IsOfficialSource(area, sop, sopPageId)
+            ? new PageTarget(LibraryArea.Sops, sopPageId!.Value)
+            : new FileTarget(area, fileId);
+    }
+
+    /// <summary>
+    /// Whether browsing, search and lists show an item that opens here. A retired SOP is hidden
+    /// everywhere; only an old link or bookmark still reaches it, and that shows the retired notice.
+    /// </summary>
+    public static bool IsListed(ItemTarget destination) => destination is not RetiredSopTarget;
+
+    /// <summary>The page as a browsing row, or null when browsing does not show it (a working copy, or retired).</summary>
+    public static LibraryItem? Browse(BinderPage page)
+    {
+        if (page.Area == LibraryArea.Docs)
+            return Row(page, LibraryItemType.DocPage, Edit(page));
+
+        return page.Sop switch
+        {
+            SopStanding.Official => Row(page, LibraryItemType.OfficialSop, Edit(page)),
+            SopStanding.None => Row(page, LibraryItemType.PrePilotSop),
+            _ => null,   // Imported/Flagged working copies open only from Review imports; retired SOPs are gone
+        };
+    }
+
+    /// <summary>
+    /// The file as a browsing row, or null when an Official SOP's page stands for it (so an accepted
+    /// SOP appears once even while its Word original is still in the catalog), or when it is a
+    /// retired SOP's Word original (hidden even while the file is still on disk).
+    /// </summary>
+    public static LibraryItem? Browse(SyncedFile file)
+    {
+        if (IsRepresentedByOfficialPage(file) || IsRetired(file.Area, file.Sop)) return null;
+
+        var view = new ItemAction(ItemActionKind.ViewFile, new FileTarget(file.Area, file.FileId));
+        var (type, actions) = file.Kind switch
+        {
+            FileKind.Word when file.Area == LibraryArea.Sops && file.Sop.IsAwaitingReview()
+                => (LibraryItemType.SopAwaitingReview, new[] { Office(file, ItemActionKind.OpenOriginal, OfficeApp.Word), view }),
+            FileKind.Word => (LibraryItemType.WordFile, [Office(file, ItemActionKind.OpenInWord, OfficeApp.Word), view]),
+            FileKind.Workbook => (LibraryItemType.Workbook, [Office(file, ItemActionKind.OpenInExcel, OfficeApp.Excel), view]),
+            FileKind.Presentation => (LibraryItemType.Presentation, [Office(file, ItemActionKind.OpenInPowerPoint, OfficeApp.PowerPoint), view]),
+            FileKind.Pdf => (LibraryItemType.Pdf, [view]),
+            FileKind.Image => (LibraryItemType.Image, [view]),
+            _ => (LibraryItemType.OtherFile, [view]),
+        };
+        return new LibraryItem(file.Ref, file.Title, file.Section, type, DestinationOf(file), actions);
+    }
+
+    /// <summary>Retirement belongs to SOP records, so only the SOP area has it (D11).</summary>
+    private static bool IsRetired(LibraryArea area, SopStanding sop) => area == LibraryArea.Sops && sop == SopStanding.Retired;
+
+    private static bool IsRepresentedByOfficialPage(SyncedFile file) => IsOfficialSource(file.Area, file.Sop, file.SopPageId);
+
+    private static bool IsOfficialSource(LibraryArea area, SopStanding sop, int? sopPageId)
+        => area == LibraryArea.Sops && sop == SopStanding.Official && sopPageId is not null;
+
+    private static ItemAction Edit(BinderPage page) => new(ItemActionKind.EditPage, new PageEditorTarget(page.Area, page.PageId));
+
+    private static ItemAction Office(SyncedFile file, ItemActionKind kind, OfficeApp app)
+        => new(kind, new OfficeAppTarget(file.Area, file.FileId, file.FileName, file.RelativePath, app));
+
+    private static LibraryItem Row(BinderPage page, LibraryItemType type, params ItemAction[] actions)
+        => new(page.Ref, page.Title, page.Section, type, DestinationOf(page), actions);
+}

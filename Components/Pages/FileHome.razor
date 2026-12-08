@@ -10,13 +10,15 @@
 @inject ContextMenuState MenuState
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject RetiredSopCheck Retired
+@inject FolderSections Folders
 @implements IDisposable
 
 @if (IsSop)
 {
     <div data-mode="sop"></div>
 }
-<PageTitle>@PluralNoun - DecoSOP</PageTitle>
+<PageTitle>@PluralNoun - DecoLibrary</PageTitle>
 
 <div class="home-container">
     <h1>@PluralNoun</h1>
@@ -34,7 +36,7 @@
                          @oncontextmenu:preventDefault="true">
                         <h3>
                             <FolderIcon Color="@GetCatColor(cat.Id)" />
-                            <a href="@Prefix/category/@cat.Id" class="category-heading-link">@cat.Name</a>
+                            <a href="@FolderHref(cat.Id)" class="category-heading-link">@cat.Name</a>
                             @if (IsCatPinned(cat.Id)) { <span class="pin-icon" title="Pinned">&#128204;</span> }
                             <button class="btn-star starred" title="Remove from favorites"
                                     @onclick="() => ToggleFavorite(CatEntity, cat.Id)">&#9733;</button>
@@ -88,7 +90,7 @@
                      @oncontextmenu:preventDefault="true">
                     <h3>
                         <FolderIcon Color="@GetCatColor(card.Id)" />
-                        <a href="@Prefix/category/@card.Id" class="category-heading-link">@card.Name</a>
+                        <a href="@FolderHref(card.Id)" class="category-heading-link">@card.Name</a>
                         <span class="text-muted small">(@card.TotalDocCount)</span>
                         @if (IsCatPinned(card.Id)) { <span class="pin-icon" title="Pinned">&#128204;</span> }
                         <button class="btn-star @(IsCatFavorited(card.Id) ? "starred" : "")"
@@ -181,23 +183,28 @@
         await LoadDataAsync();
     }
 
-    private static int CountDocs<TCat, TFile>(TCat cat)
+    // Retired SOPs' Word files are left out of browsing, even while still on disk (spec §6.1).
+    private static int CountDocs<TCat, TFile>(TCat cat, IReadOnlySet<int> hidden)
         where TCat : class, ICategoryNode<TCat, TFile>
         where TFile : IFileNode
     {
-        var count = cat.Documents.Count;
+        var count = cat.Documents.Count(d => !hidden.Contains(d.Id));
         foreach (var child in cat.Children)
-            count += CountDocs<TCat, TFile>(child);
+            count += CountDocs<TCat, TFile>(child, hidden);
         return count;
     }
 
-    private static List<CardVM> MapCards<TCat, TFile>(IEnumerable<TCat> roots)
+    private static List<CardVM> MapCards<TCat, TFile>(IEnumerable<TCat> roots, IReadOnlySet<int> hidden)
         where TCat : class, ICategoryNode<TCat, TFile>
         where TFile : IFileNode
         => roots.Select(cat => new CardVM(
-            cat.Id, cat.Name, cat.Children.Count, CountDocs<TCat, TFile>(cat),
-            cat.Documents.OrderBy(d => d.SortOrder)
+            cat.Id, cat.Name, cat.Children.Count, CountDocs<TCat, TFile>(cat, hidden),
+            cat.Documents.Where(d => !hidden.Contains(d.Id)).OrderBy(d => d.SortOrder)
                 .Select(d => new DocVM(d.Id, d.Title, d.FileName, d.FileSize)).ToList())).ToList();
+
+    // Cards open the folder's Library section, the same view as the tree (spec §7.1).
+    private IReadOnlyDictionary<int, string> folderHrefs = new Dictionary<int, string>();
+    private string FolderHref(int folderId) => folderHrefs.GetValueOrDefault(folderId) ?? $"{Prefix}/category/{folderId}";
 
     private async Task LoadDataAsync()
     {
@@ -205,18 +212,21 @@
         {
             await Task.Run(async () =>
             {
+                folderHrefs = await Folders.HrefsAsync(IsSop ? LibraryArea.Sops : LibraryArea.Docs);
                 if (IsSop)
                 {
-                    cards = MapCards<SopCategory, SopFile>(await Cache.GetSopTreeAsync());
+                    var retired = await Retired.RetiredSopFileIdsAsync();
+                    cards = MapCards<SopCategory, SopFile>(await Cache.GetSopTreeAsync(), retired);
                     favoriteCategories = (await Cache.GetSopFavoriteCategoriesAsync()).Select(c => (c.Id, c.Name)).ToList();
                     favoriteDocs = (await Cache.GetSopFavoriteDocumentsAsync())
+                        .Where(d => !retired.Contains(d.Id))
                         .Select(d => new FavDocVM(d.Id, d.Title, d.FileName, d.FileSize, d.Category.Name)).ToList();
                     catPrefs = await Cache.GetSopCategoryPrefsAsync();
                     docPrefs = await Cache.GetSopFilePrefsAsync();
                 }
                 else
                 {
-                    cards = MapCards<DocumentCategory, OfficeDocument>(await Cache.GetDocTreeAsync());
+                    cards = MapCards<DocumentCategory, OfficeDocument>(await Cache.GetDocTreeAsync(), new HashSet<int>());
                     favoriteCategories = (await Cache.GetDocFavoriteCategoriesAsync()).Select(c => (c.Id, c.Name)).ToList();
                     favoriteDocs = (await Cache.GetDocFavoriteDocumentsAsync())
                         .Select(d => new FavDocVM(d.Id, d.Title, d.FileName, d.FileSize, d.Category.Name)).ToList();

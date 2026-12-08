@@ -37,6 +37,17 @@ public sealed record OnlineTree(IReadOnlyList<OnlineSectionNode> Sections, IRead
         foreach (var s in All(Sections)) yield return (s.Id, PathOf(s));
     }
 
+    /// <summary>Every section as (Id, its names from the top), for matching a Library section by full path.</summary>
+    public IEnumerable<(int Id, IReadOnlyList<string> Names)> LocationNames()
+    {
+        foreach (var s in All(Sections))
+        {
+            var names = new List<string>();
+            for (var cur = s; cur is not null; cur = cur.Parent) names.Insert(0, cur.Name);
+            yield return (s.Id, names);
+        }
+    }
+
     public static string PathOf(OnlineSectionNode node)
     {
         var parts = new List<string>();
