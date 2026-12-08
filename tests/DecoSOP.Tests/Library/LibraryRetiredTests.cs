@@ -128,7 +128,7 @@ public sealed class LibraryRetiredTests : IAsyncLifetime
         Assert.Equal($"/sops/{_s.AcceptedFile}", _s.B.Links.Href(dest[File(_s.AcceptedFile)]));
         Assert.Equal($"/online/sops/page/{_s.AcceptedPage}", _s.B.Links.Href(dest[Page(_s.AcceptedPage)]));
         Assert.All(dest.Values, t => Assert.False(LibraryLinks.OpensApp(t)));
-        Assert.All((await _s.ContentsAsync(LibraryScene.Surgery)).Items.SelectMany(i => i.Actions),
+        Assert.All((await _s.ContentsAsync(LibraryScene.Surgery)).Items.SelectMany(i => i.EditActions),
             a => Assert.False(a.Target is OfficeAppTarget { FileId: var id } && id == _s.AcceptedFile));
     }
 
@@ -164,8 +164,8 @@ public sealed class LibraryRetiredTests : IAsyncLifetime
         Assert.NotEqual(_s.AcceptedFile, fresh);
 
         var row = (await _s.ContentsAsync(LibraryScene.Surgery)).Items.Single(i => i.Ref == new ItemRef(ItemOrigin.SyncedFile, fresh));
-        Assert.Equal((LibraryItemType.WordFile, ItemActionKind.OpenInWord), (row.Type, row.PrimaryAction!.Kind));
-        Assert.StartsWith("ms-word:", _s.B.Links.Href(row.PrimaryAction.Target));
+        Assert.Equal((LibraryItemType.WordFile, ItemActionKind.EditInWord), (row.Type, Assert.Single(row.EditActions).Kind));
+        Assert.StartsWith("ms-word:", _s.B.Links.Href(row.EditActions[0].Target));
         Assert.Equal($"/sops/{fresh}", _s.B.Links.Href(row.Destination));
         Assert.False(await _s.B.RetiredCheck.IsRetiredFileAsync(LibraryArea.Sops, fresh));
         var hidden = await _s.B.HitLinks.HiddenAsync();

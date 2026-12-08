@@ -698,6 +698,44 @@ h1:focus {
     font-size: 0.9rem;
 }
 
+/* Read first: when there is no preview the pane says why, and opening the file's app is the main choice. */
+.preview-unavailable {
+    margin-top: 1rem;
+    padding: 1.25rem 1.5rem;
+    border: 1px solid #dee2e6;
+    border-left: 4px solid var(--accent);
+    border-radius: 8px;
+    background: #f8f9fa;
+    max-width: 46rem;
+}
+
+.preview-unavailable-title {
+    font-weight: 600;
+    margin-bottom: 0.35rem;
+}
+
+.preview-unavailable-text {
+    color: #555;
+    margin-bottom: 0.9rem;
+}
+
+.preview-unavailable-text:last-child {
+    margin-bottom: 0;
+}
+
+/* The one note beside Edit in Word on an SOP waiting for review. */
+.reading-edit-note {
+    margin: 0.5rem 0 0 auto;
+    max-width: 34rem;
+    padding: 0.35rem 0.75rem;
+    font-size: 0.82rem;
+    line-height: 1.3;
+    color: #6b4f00;
+    background: #fff8e1;
+    border-left: 3px solid #e0a800;
+    border-radius: 4px;
+}
+
 /* ============================================
    Context Menu
    ============================================ */
@@ -1551,6 +1589,7 @@ h1:focus {
     .top-row,
     .sop-toolbar,
     .sop-actions,
+    .reading-edit-note,
     .btn-star,
     .btn-star-lg,
     .context-menu,

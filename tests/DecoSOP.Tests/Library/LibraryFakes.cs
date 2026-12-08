@@ -26,6 +26,12 @@ internal sealed class FakeLibraryWorld : ILibraryCatalog, IBinderSections, ISopS
             Files.Where(f => f.Area == area && within.Contains(f.File.Section)).Select(f => f.File).ToList()));
     }
 
+    public Task<CatalogFile?> GetFileAsync(LibraryArea area, int fileId, CancellationToken ct = default)
+    {
+        Reads++;
+        return Task.FromResult(Files.Where(f => f.Area == area && f.File.FileId == fileId).Select(f => (CatalogFile?)f.File).FirstOrDefault());
+    }
+
     public Task<IReadOnlyList<SectionPath>> GetSectionPathsAsync(LibraryArea area, CancellationToken ct = default)
         => Read<SectionPath>(Sections.Where(s => s.Area == area).Select(s => s.Path));
 

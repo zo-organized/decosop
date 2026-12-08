@@ -7,8 +7,8 @@
 @implements IDisposable
 
 @* Middle column: everything in the selected section, Binder pages and synced files together,
-   with subsections as groups. A title opens the item on the right; the button beside it is the
-   item's main action (spec §7.2). *@
+   with subsections as groups. A row only opens its item to read on the right; editing, the
+   desktop apps and downloads are buttons in that reading pane (spec §7.2, read first). *@
 <aside class="list-panel section-panel" aria-label="@($"Contents of {Vm.Title}")">
     <div class="list-panel-head">
         <h2 class="list-panel-title"><FolderIcon />@Vm.Title</h2>
@@ -78,11 +78,6 @@
                                         <span class="type-badge type-@item.Type.ToString().ToLowerInvariant()">@item.TypeLabel</span>
                                     </span>
                                 </a>
-                                @if (item.Primary is { } action)
-                                {
-                                    <a href="@action.Href" class="item-action" title="@($"{action.Label}: {item.Title}")"
-                                       aria-label="@($"{action.Label}: {item.Title}")">@action.Label</a>
-                                }
                             </li>
                         }
                     </ul>

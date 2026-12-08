@@ -52,7 +52,7 @@ public sealed class LibraryDomainTests
         Assert.Equal(6, tree.All.Count());
     }
 
-    // ---- what each item is, and which button it gets (spec §7.2) ----
+    // ---- what each item is, and which edit action its reading pane offers (spec §7.2, read first) ----
 
     [Fact]
     public void AnOfficialSopPage_OpensItself_AndOffersEditPage()
@@ -60,7 +60,7 @@ public sealed class LibraryDomainTests
         var item = LibraryItemRules.Browse(Page(7, "Sterilization", SurgeryForms, SopStanding.Official, source: 40))!;
         Assert.Equal(LibraryItemType.OfficialSop, item.Type);
         Assert.Equal(new PageTarget(LibraryArea.Sops, 7), item.Destination);
-        Assert.Equal(new ItemAction(ItemActionKind.EditPage, new PageEditorTarget(LibraryArea.Sops, 7)), item.PrimaryAction);
+        Assert.Equal([new ItemAction(ItemActionKind.EditPage, new PageEditorTarget(LibraryArea.Sops, 7))], item.EditActions);
     }
 
     [Fact]
@@ -73,23 +73,29 @@ public sealed class LibraryDomainTests
             var original = LibraryItemRules.Browse(File(40, "Sterilization.docx", SurgeryForms, standing, page: 7))!;
             Assert.Equal(LibraryItemType.SopAwaitingReview, original.Type);
             Assert.Equal(new FileTarget(LibraryArea.Sops, 40), original.Destination);
-            Assert.Equal(ItemActionKind.OpenOriginal, original.PrimaryAction!.Kind);
-            Assert.Equal(OfficeApp.Word, Assert.IsType<OfficeAppTarget>(original.PrimaryAction.Target).App);
+            var edit = Assert.Single(original.EditActions);         // Edit in Word, in the reading pane
+            Assert.Equal(ItemActionKind.EditInWord, edit.Kind);
+            Assert.Equal(OfficeApp.Word, Assert.IsType<OfficeAppTarget>(edit.Target).App);
         }
     }
 
     [Fact]
-    public void FilesGetTheirButtonByType()
+    public void FilesGetTheirEditActionByType_AndPdfsAndPicturesGetNone()
     {
         LibraryItem Browse(string name) => LibraryItemRules.Browse(File(1, name, SurgeryForms))!;
+        (LibraryItemType, string) Of(string name) => (Browse(name).Type, string.Join(",", Browse(name).EditActions.Select(a => a.Kind)));
 
-        Assert.Equal((LibraryItemType.Workbook, ItemActionKind.OpenInExcel), (Browse("Log.xlsx").Type, Browse("Log.xlsx").PrimaryAction!.Kind));
-        Assert.Equal(OfficeApp.Excel, Assert.IsType<OfficeAppTarget>(Browse("Log.xlsx").PrimaryAction!.Target).App);
-        Assert.Equal((LibraryItemType.WordFile, ItemActionKind.OpenInWord), (Browse("Memo.docx").Type, Browse("Memo.docx").PrimaryAction!.Kind));
-        Assert.Equal((LibraryItemType.Pdf, ItemActionKind.ViewFile), (Browse("Scan.pdf").Type, Browse("Scan.pdf").PrimaryAction!.Kind));
-        Assert.Equal((LibraryItemType.Image, ItemActionKind.ViewFile), (Browse("Chart.JPG").Type, Browse("Chart.JPG").PrimaryAction!.Kind));
-        Assert.Equal(new FileTarget(LibraryArea.Sops, 1), Browse("Scan.pdf").PrimaryAction!.Target);
-        Assert.All(new[] { "Log.xlsx", "Memo.docx", "Scan.pdf" }, n => Assert.Equal(new FileTarget(LibraryArea.Sops, 1), Browse(n).Destination));
+        Assert.Equal((LibraryItemType.Workbook, "EditInExcel"), Of("Log.xlsx"));
+        Assert.Equal(OfficeApp.Excel, Assert.IsType<OfficeAppTarget>(Browse("Log.xlsx").EditActions[0].Target).App);
+        Assert.Equal((LibraryItemType.WordFile, "EditInWord"), Of("Memo.docx"));
+        Assert.Equal((LibraryItemType.Presentation, "EditInPowerPoint"), Of("Induction.pptx"));
+        Assert.Equal((LibraryItemType.Pdf, ""), Of("Scan.pdf"));
+        Assert.Equal((LibraryItemType.Image, ""), Of("Chart.JPG"));
+        Assert.Equal((LibraryItemType.OtherFile, ""), Of("Backup.zip"));
+
+        // Selecting any of them opens the viewer to read, never the app.
+        Assert.All(new[] { "Log.xlsx", "Memo.docx", "Induction.pptx", "Scan.pdf", "Chart.JPG", "Backup.zip" },
+            n => Assert.Equal(new FileTarget(LibraryArea.Sops, 1), Browse(n).Destination));
     }
 
     [Fact]
@@ -97,12 +103,12 @@ public sealed class LibraryDomainTests
     {
         var prePilot = LibraryItemRules.Browse(Page(3, "Old notes", SurgeryForms))!;
         Assert.Equal(LibraryItemType.PrePilotSop, prePilot.Type);
-        Assert.Empty(prePilot.Actions);
+        Assert.Empty(prePilot.EditActions);
         Assert.Equal(new PageTarget(LibraryArea.Sops, 3), prePilot.Destination);
 
         var doc = LibraryItemRules.Browse(Page(4, "Holiday rota", SurgeryForms, area: LibraryArea.Docs))!;
         Assert.Equal(LibraryItemType.DocPage, doc.Type);
-        Assert.Equal(new PageEditorTarget(LibraryArea.Docs, 4), doc.PrimaryAction!.Target);
+        Assert.Equal(new PageEditorTarget(LibraryArea.Docs, 4), Assert.Single(doc.EditActions).Target);
     }
 
     [Fact]
@@ -145,7 +151,7 @@ public sealed class LibraryDomainTests
     {
         // Another Word file (another catalog ID, no SOP record) at the same path is an ordinary file.
         var newFile = LibraryItemRules.Browse(File(41, "Sterilization.docx", SurgeryForms));
-        Assert.Equal((LibraryItemType.WordFile, ItemActionKind.OpenInWord), (newFile!.Type, newFile.PrimaryAction!.Kind));
+        Assert.Equal((LibraryItemType.WordFile, ItemActionKind.EditInWord), (newFile!.Type, Assert.Single(newFile.EditActions).Kind));
         Assert.True(LibraryItemRules.IsListed(newFile.Destination));
 
         // Docs has no SOP records (D11): a stray standing there changes nothing.
