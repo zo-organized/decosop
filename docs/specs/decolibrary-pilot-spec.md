@@ -1,8 +1,14 @@
 # DecoLibrary pilot — release spec
 
-**Status:** v5. v4 after three external reviews; v5 drops the legacy Favorites carry-over (D14), matches imports by source file, writes down the pre-pilot page rule (D15) and the single-department import (§6.7). Decisions D1–D15 settled; remaining items in §10.
-**Date:** 2026-12-03
-**Based on:** `origin/main` at `b7c7f41` (Online Binder + users/lists from PR #3, catalog-sync fix from PR #4).
+**Status:** v6. v5 dropped the legacy Favorites carry-over (D14), matched imports by source file,
+wrote down the pre-pilot page rule (D15) and the single-department import (§6.7). **v6 replaces the
+department-by-department switch with one announced go-live date** (D16–D19): conversions are
+reviewed beforehand without changing what staff see, the reviewed pages are published together on
+go-live, and only the verified list of migrated Word SOPs is archived, in batches. v6 also writes
+down what opens where (§7.2, D20) and the behaviour baseline every review compares against (§7.4).
+Decisions D1–D20 settled; remaining items in §10.
+**Date:** 2026-12-07
+**Based on:** `development` at `9354c1c` (Sop module from PR #7, Library layout from PR #8).
 **Installed today on DECO-HOST:** v2.2.3 (fix-only; no Binder).
 
 ---
@@ -10,43 +16,58 @@
 ## 1. Goal
 
 Move the practice's Word SOPs into the Online Binder, where they become the official, editable
-procedures, while every other file (Excel, PDF, images, scans) stays a synced file opened the way it
-is today. Staff use one place for both: **DecoLibrary**, with two areas, **SOPs** and **Docs**.
+procedures, while every other file (forms, Excel, PDF, images, scans) stays a synced file opened the
+way it is today. Staff use one place for both: **DecoLibrary**, with two areas, **SOPs** and
+**Docs**.
 
-The pilot is one department, in two stages (§8.4):
+**One go-live date for everyone** (D16). Before it, conversions are reviewed department by
+department, and staff keep using the Word SOPs exactly as now. On the announced date, every reviewed
+SOP becomes official in the Binder at once, and from that day the Binder is the only official home
+for SOPs. Forms stay Word files and workbooks stay Excel files.
 
-**Ready to archive** — staff in that department can, from ordinary staff PCs:
+The rollout has three checkpoints (§8.4):
+
+**Ready for go-live** — every SOP on the migration list is reviewed and unchanged since its review,
+the go-live rehearsal (§8.3) has passed, and Jennifer has said go.
+
+**Live** — on go-live day, staff can, from ordinary staff PCs:
 
 1. find the official SOP page by browsing, search, Favorites or To Review;
 2. edit it, and see the change in its history;
-3. open a workbook linked from it in Excel, as today.
+3. open a workbook or form linked from it in Excel or Word, as today;
+4. create a new SOP as a Binder page, or from a Word document, with no file moving (§6.8).
 
-**Pilot complete** — after that department's verified originals are archived:
+**Archive complete** — after the verified Word SOPs are moved out of the synced folders:
 
-4. the archived Word original can be found and recovered;
-5. every accepted page still opens through the Library (old Favorites and links of archived Word
+5. every archived Word original is in the archive inventory and can be found and recovered;
+6. every published page still opens through the Library (old Favorites and links of archived Word
    files are not carried over: D14);
-6. a restored Binder backup contains the page with its official history.
+7. a restored Binder backup contains the pages with their official history.
 
 ## 2. Decisions already made
 
 | # | Decision |
 |---|---|
-| D1 | Word SOPs are imported into Binder pages. Once accepted, the Binder page is the official SOP and is edited online. |
-| D2 | Excel, PDF, image and scan files stay synced files and open as they do now. PDFs are **not** converted to HTML. |
-| D3 | After acceptance, Word originals move **out** of the synced SOP folders into a OneDrive archive folder (e.g. `z KEEP ARCHIVE WORD SOPs`), same department structure. Moves are per verified file list, never a whole folder blindly. |
+| D1 | Word SOPs are imported into Binder pages and reviewed before go-live. On go-live the reviewed page becomes the official SOP and is edited online from then on (D16, D17). |
+| D2 | Forms (Word), Excel, PDF, image and scan files stay synced files and open as they do now. PDFs are **not** converted to HTML. Only Word files that became official SOPs are migrated. |
+| D3 | During the go-live maintenance window, the Word originals **on the verified migration list** move **out** of the synced SOP folders into a OneDrive archive folder (e.g. `z KEEP ARCHIVE WORD SOPs`), same department structure, in verified batches recorded in an archive inventory (§8.4). Forms and other files beside them stay where they are. Never a whole folder blindly. |
 | D4 | No Word exporter. If the practice ever goes back to Word: unchanged SOPs use the archived original; edited SOPs get their Binder edits applied by hand; Binder-only SOPs are copied into Word. The "Changes since switching to Binder" report (§6.5) is the to-do list for that. |
-| D5 | **Option A — live edits.** Saving an official SOP page makes the new content official immediately. Every official version is kept permanently (§6.3). Draft-and-publish (Option B) is deferred until employee review is built. |
+| D5 | **Option A — live edits.** Saving an official SOP page makes the new content official immediately. Every official version is kept permanently (§6.3). Draft-and-publish (Option B) is deferred until employee review is built. D5 applies from go-live on; the one exception is the initial migration, where review and publishing are separate steps (D17). |
 | D6 | SOPs get their own **business module**. Docs do not get one yet: they are synced files shown in the Library. File handling and page editing are shared capabilities (§4). |
-| D7 | Three actions stay separate everywhere: **Accept** an import ("this Binder copy is ready and official"), **To Review** ("bookmark for me"), **Assign** ("these employees must review this version" — future, §9). |
+| D7 | Three actions stay separate everywhere: **Review** an import and later **Publish** it ("this Binder copy is checked" / "it is now official", D17), **To Review** ("bookmark for me"), **Assign** ("these employees must review this version" — future, §9). |
 | D8 | "Saved by" is recorded from day one, separately from "made official by". It records the **chosen profile**, not a verified person (§6.4). |
 | D9 | Staff-facing name is **DecoLibrary**, in the header and window title only. The `DecoSOP` Windows service, repository, updater settings, installer display name, install paths and database file names do **not** change in the pilot. |
 | D10 | No MediatR. Plain command/query handler classes. EF Core + SQLite stay underneath. Dapper and SQL Server are separate, later decisions. |
 | D11 | Existing **Docs** Binder pages stay available, and staff may create new ones. They are ordinary pages: history and "saved by", but no acceptance, official versions or report. |
-| D12 | Old list entries are **not rewritten** at acceptance. While an accepted SOP's Word file is still in the catalog, opening it (from a list or anywhere else) leads to the official page (§6.2). Favorites on renamed files may still be lost, as already accepted. |
+| D12 | Old list entries are **not rewritten** at publish. While a published SOP's Word file is still in the catalog, opening it (from a list or anywhere else) leads to the official page (§6.2). Favorites on renamed files may still be lost, as already accepted. |
 | D14 | **No legacy Favorites carry-over.** Favorites and lists are barely used yet, so nothing special keeps them working after an original is archived: the folder sync removes the archived file's Favorite as for any removed file, and an old To Review or custom-list entry shows as missing. Staff remove it and add the Binder page. Favorites and lists of Binder pages and of files that stay in place work as before. |
 | D15 | **Pre-pilot pages are read-only.** A Binder SOP page with no SOP record (written before the pilot, including earlier trial imports) can be read, and is labelled "Pre-pilot, not an official SOP". Editing and restoring an earlier version are refused; delete goes through Retire (which records the retirement); there is no way to adopt such a page as an official SOP. Re-import the Word original instead. |
 | D13 | Branches follow `docs/GIT-PROTOCOL.md`: work branches from `development` (fast-forwarded to `main` on 2026-12-03); pull requests target `development`. |
+| D16 | **One announced go-live date.** Conversions may be reviewed department by department beforehand, but staff do not switch at different times: until go-live every SOP is read from Word, and from go-live every migrated SOP is read from the Binder. The Binder is the only official home for SOPs from that day. If something important is unresolved, the switch is held (§8.4). |
+| D17 | **"Reviewed" is separate from "live", for the initial migration only.** A review records the Word source's fingerprint (content hash) **and** the exact Binder page version checked, and changes nothing staff see. If either changes before go-live, the SOP needs another review. On go-live the reviewed versions are **published**, not re-imported. Before go-live, unchanged sources keep their reviewed pages; only changed or new sources are converted again and reviewed again (§6.7). |
+| D18 | **Archive only the verified migration list, in batches.** The list is exactly the Word files whose SOPs were published on go-live and whose content still matches the reviewed fingerprint. Before anything moves, the actual rclone task on DECO-HOST is checked so it cannot `--resync` moved files back (§8.3). A restorable Binder backup and an archive inventory are kept (§8.4). |
+| D19 | **Future SOPs need no file moving.** After go-live a staff member either creates a Binder page or imports a Word document: upload it, preview the conversion, and save it as a Binder page (§6.8). There is no watched import folder and nothing to move afterwards. The uploaded Word file is **not** kept permanently unless Jennifer later asks for it. |
+| D20 | **What opens where** is one written rule (§7.2): clicking an item reads it in the right-hand column; only an explicit **Edit** opens the Binder editor or the native app; no row launches an app or starts a download. Every review compares behaviour with the baseline in §7.4. |
 
 ## 3. Terms
 
@@ -59,6 +80,12 @@ The pilot is one department, in two stages (§8.4):
 | **Synced file** | A file in a watched folder, catalogued by the folder sync. |
 | **SOP record** | The Sop module's record that a procedure exists, where it came from, and which copy is official. |
 | **Official version** | An unchangeable snapshot of SOP content that staff were directed to at some point. |
+| **Go-live** | The one announced date on which reviewed SOPs are published and the Binder becomes the official home for SOPs (D16). |
+| **Reviewed** | A reviewer has checked a converted page against its Word original. Records the Word fingerprint and the page version checked; staff still read Word (D17). |
+| **Publish** | The go-live command that makes every reviewed, unchanged SOP official, using the exact page version reviewed (§6.1). |
+| **Migration list** | The Word files whose SOPs were published on go-live and still match their reviewed fingerprint: the only files that are archived (D18). |
+| **Archive inventory** | The record of every archived Word file: SOP, original path, fingerprint, archive path, batch, and who verified it when (§8.4). |
+| **Form** | A Word document that is filled in, not followed (a template, sign-in sheet, consent form). Not an SOP; stays a Word file (D2). |
 
 ## 4. Architecture
 
@@ -124,7 +151,10 @@ shape, beside today's code:
 Blazor, EF Core, SQLite or folder sync — only fakes of the Sop interfaces. If that is true, the
 boundary is right.
 
-## 5. What exists today (`origin/main`)
+## 5. What existed before the pilot (`main` at `b7c7f41`)
+
+PR #7 (Sop module) and PR #8 (Library layout) have since changed some of this on `development`;
+the behaviour staff saw before them is the baseline in §7.4.
 
 | Area | Today |
 |---|---|
@@ -149,10 +179,12 @@ Each imported Word SOP gets one **SOP record**:
 | `PageId` | The Binder page. |
 | `SourceRelativePath` | The Word file's path under the SOP root at import (kept after the file is archived). This is the SOP's **source identity** for the importer (§6.7). |
 | `SourceCatalogId` | The Word file's catalog ID (`SopFile.Id`) at import, used to send readers to the page while the file is in the catalog (§6.2). Kept after the file leaves the catalog, for the record. |
-| `SourceHash` | SHA-256 of the Word file's content at import, re-checked at acceptance and before archiving (§6.6). Size and modified time are recorded for display only. |
+| `SourceHash` | SHA-256 of the Word file's content at **import**. Kept for provenance; never changed by a review. Size and modified time are recorded for display only. |
+| `ConvertedHash` | SHA-256 of the Word bytes the current working copy was converted from. Equals `SourceHash` until a changed source is converted again before go-live (§6.7). |
+| `ReviewedHash`, `ReviewedPageVersion`, `ReviewedAt`, `ReviewedBy` | The Word fingerprint and the exact Binder page version the reviewer checked (D17). `ReviewedHash` is the fingerprint used at publish and before archiving (§6.6). Cleared when the review no longer holds. |
 | `State` | See below. |
-| `ImportedAt`, `AcceptedAt`, `AcceptedBy`, `RetiredAt`, `RetiredBy` | Who did what, when (profiles — see §6.4). |
-| `ArchivedPath`, `ArchivedAt` | Where the Word original actually went, recorded only once the move is verified (§8.4). |
+| `ImportedAt`, `AcceptedAt`, `AcceptedBy`, `RetiredAt`, `RetiredBy` | Who did what, when (profiles — see §6.4). For migrated SOPs, `AcceptedAt`/`AcceptedBy` record the **publish** at go-live. |
+| `ArchivedPath`, `ArchivedAt`, `ArchiveBatch` | Where the Word original actually went, and in which batch, recorded only once the move is verified (§8.4). |
 | `OfficialVersionId` | The current official version (§6.3). |
 
 States:
@@ -160,12 +192,38 @@ States:
 | State | Browsing, search and lists open | Where the page can be edited |
 |---|---|---|
 | **Imported** | The Word original | Nowhere — waiting in **Review imports**. |
-| **Flagged** | The Word original | Only inside **Review imports**, to fix the conversion. Accept when fixed. |
+| **Flagged** | The Word original | Only inside **Review imports**, to fix the conversion. Mark reviewed when fixed. |
+| **Reviewed** | The Word original (nothing changes for staff) | Only inside **Review imports**. Any save there changes the page version, so the review no longer holds and the SOP goes back to **Flagged**. |
 | **Official** | The Binder page | The normal editor — every save is official (D5). |
 | **Retired** | Nothing (shown as retired) | Nowhere. |
+| **Not an SOP** | The Word file, as an ordinary Word file (a form, §6.7) | Nowhere; the working copy is soft-deleted. |
 
-- **Review imports** is an explicit workflow screen listing Imported and Flagged SOPs and the
-  exceptions list. It is the **only** place an unaccepted working copy can be opened or edited.
+**Before go-live (migration).** Review imports offers **Mark reviewed** (one SOP or a whole
+section), not Accept. Marking reviewed checks that the Word file's current hash equals
+`ConvertedHash` (the bytes the working copy came from), then records `ReviewedHash` and
+`ReviewedPageVersion`. It does not change
+what staff see.
+
+A review **stops holding**, and the SOP needs another review, when either:
+
+- the Word file's content changes (detected by the importer re-run and by the go-live check, §6.6);
+- the working copy's page version changes (any save in Review imports).
+
+**On go-live: Publish** (`PublishReviewedSops`, one command for the whole migration). For each
+Reviewed SOP it re-checks both conditions, then makes the SOP **Official** with official version 1
+equal to **the exact page version reviewed** (reason `Accepted`, recording who published and when).
+It does not re-import or re-convert anything. An SOP that fails either check is not published and
+is listed; whether the switch goes ahead with any SOP left out is Jennifer's go/no-go decision
+(§8.4). Publish is all-or-nothing in one transaction: if it fails, nothing is official and staff
+keep reading Word.
+
+**After go-live.** Mark reviewed and Publish are no longer offered; the migration is closed. An
+SOP still in Imported, Flagged or Reviewed after go-live was deliberately left out at the go/no-go
+and is listed on the exceptions list until it is reviewed and published on its own (a single-SOP
+publish, with the same checks) or retired.
+
+- **Review imports** is an explicit workflow screen listing Imported, Flagged and Reviewed SOPs and
+  the exceptions list. It is the **only** place an unpublished working copy can be opened or edited.
   Ordinary browsing, search and lists never open a working copy; they open the Word original.
 - This is a **workflow boundary, not access control.** Anyone who opens Review imports can use it;
   the chosen profile only records who did. A named reviewer owns it during the pilot (§10). An
@@ -175,14 +233,15 @@ States:
   trial imports, is readable and labelled **"Pre-pilot, not an official SOP"**. Edit and restore
   are refused with that reason; delete goes through **Retire**, like any SOP; there is no adopt
   feature.
-- **Binder-only SOPs** (written directly in the Binder, no Word original): the first save creates
-  the SOP record directly as **Official**, records official version 1, and puts it on the report
-  as **New in Binder**. It never passes through Imported or Flagged.
-- Acceptance can be done one SOP at a time or **for a whole section at once**. Section acceptance
+- **Binder-only SOPs** (written directly in the Binder, no Word original, or made from an uploaded
+  Word document after go-live, §6.8): the first save creates the SOP record directly as
+  **Official**, records official version 1, and puts it on the report as **New in Binder**. It
+  never passes through Imported, Flagged or Reviewed.
+- Mark reviewed can be done one SOP at a time or **for a whole section at once**. Section review
   skips Flagged SOPs and any SOP whose source fails the hash check (§6.6); those stay on the
   exceptions list.
-- **Responsibility:** one named person (or a small named group) owns Review imports: acceptance
-  and clearing the exceptions list during the pilot (§10).
+- **Responsibility:** one named person (or a small named group) owns Review imports: reviewing
+  and clearing the exceptions list before go-live (§10).
 
 ### 6.2 Readers are sent to the official copy
 
@@ -197,7 +256,8 @@ SOP's source, and if so, which page?"; browsing, search and the Word file's own 
 - Opening the Word file in the Library shows **"This SOP now lives in the Binder"** with a link to
   the page, not the Word content. A list entry that points at the Word file leads there too.
 - Search results for the Word file point to the page.
-- Imported and Flagged working copies are never opened by browsing, search or lists (§6.1).
+- Imported, Flagged and Reviewed working copies are never opened by browsing, search or lists
+  (§6.1).
 - **No legacy Favorites carry-over (D14).** List entries are not rewritten (D12), and nothing keeps
   them working after the original is archived:
   - after archiving, the folder sync **removes the archived file's Favorite**, as it does for any
@@ -210,9 +270,10 @@ SOP's source, and if so, which page?"; browsing, search and the Word file's own 
 
 Under D5 every save of an Official page is official. So:
 
-- **At acceptance and on every save of an Official page**, the Sop module stores an **official
+- **At publish and on every save of an Official page**, the Sop module stores an **official
   version**: an unchangeable copy of the content (`Title`, `Html`), the page version number, the
-  time, the profile that saved it, and why (`Accepted`, `Edited`, `Restored`).
+  time, the profile that saved it, and why (`Accepted` — used for the go-live publish —,
+  `Edited`, `Restored`).
 - Official versions are **never pruned**. The 50-version limit continues to apply to ordinary
   Binder history only.
 - The page save and the official-version record commit together, or neither does (§4.3). If the
@@ -224,18 +285,19 @@ belong to an SOP record:
 
 | Screen action today | Goes through |
 |---|---|
-| Create page (SOP area) | `CreateBinderSop` — creates the page, the Official SOP record and official version 1 together. |
-| Save, including "save anyway" over a conflict and moving to another section | `SaveSopPage` — saves and records the official version (Official), or saves the reviewer's working copy (Flagged); refused for Imported and Retired. |
+| Create page (SOP area), including a page made from an uploaded Word document (§6.8) | `CreateBinderSop` — creates the page, the Official SOP record and official version 1 together. |
+| Save, including "save anyway" over a conflict and moving to another section | `SaveSopPage` — saves and records the official version (Official), or saves the reviewer's working copy (Flagged; a Reviewed SOP goes back to Flagged); refused for Imported and Retired. |
 | Restore an old version | `RestoreSopVersion` — a save like any other; produces a new official version. |
 | Delete page | `RetireSop` — retires the SOP (with confirmation); the page is soft-deleted and its official versions are kept. An Official SOP page cannot be deleted without being retired. |
-| Accept / Flag | `AcceptImportedSop` / `FlagImportedSop`. |
+| Mark reviewed / Flag (before go-live) | `MarkSopReviewed` / `FlagImportedSop`. |
+| Publish (go-live) | `PublishReviewedSops` — all reviewed, unchanged SOPs at once (§6.1); after go-live, the single-SOP form for an SOP left out at the go/no-go. |
 
 The Binder service's direct write methods are no longer called by screens for SOP pages. Docs
 pages keep using them (D11).
 
 **Acceptance tests:**
 
-- Accept an SOP, then save it 51 more times. The first official version (and every one after it)
+- Publish an SOP, then save it 51 more times. The first official version (and every one after it)
   still opens, with exactly the content it had.
 - Two editors save the same version at once: one wins, the other gets the conflict; if the second
   chooses "save anyway", both saves have official versions.
@@ -266,28 +328,41 @@ One screen (and export to Excel), listing:
 | SOP | Title and section. |
 | Original | Word path at import (and archive location once moved). |
 | Became official | Date and official version. |
-| Edits since | Number of official versions after acceptance; last edit date; last saved by. |
+| Edits since | Number of official versions after publish; last edit date; last saved by. |
 | Kind | **Edited since switch**, **New in Binder** (no Word original), or **Retired**. |
 
 A new SOP written once in the Binder and never edited **must** appear (it is "New in Binder"),
 which is why this report is driven by SOP records, not by "version > 1".
 
-### 6.6 Changed originals — checked at acceptance and before archiving
+### 6.6 Changed originals — checked at review, at publish and before archiving
 
 The Word file's **content hash** is the deciding check. A changed modified-time with the same hash
-does not block anything.
+does not block anything. Two hashes are kept apart: `SourceHash` (the original import, for
+provenance) and `ReviewedHash` (the fingerprint the reviewer checked, used by the later checks).
 
 | When | Check | If it fails |
 |---|---|---|
-| **At acceptance** (single or section-wide) | Hash matches `SourceHash` | Not accepted; goes on the exceptions list. |
-| **Before archiving** (§8.4) | Hash still matches | **Not moved, and the Binder page stays official** — staff may already have edited it. The Word file stays where it is and goes on the exceptions list; the reviewer reconciles the Word edit into the page (or decides it can be dropped), then the file can be archived. |
+| **Mark reviewed** (single or section-wide) | Hash matches `ConvertedHash` | Not marked reviewed; goes on the exceptions list. The next importer run converts it again (§6.7). |
+| **Publish at go-live** | Hash matches `ReviewedHash` **and** the page is still at `ReviewedPageVersion` | Not published; listed for the go/no-go (§8.4). Staff keep reading that SOP's Word file until it is reviewed and published. |
+| **Before each archive batch** (§8.4) | Hash still matches `ReviewedHash` | **Not moved, and the Binder page stays official.** The Word file stays where it is and goes on the exceptions list. |
+
+**Resolving an Official SOP's changed Word file** (someone edited the Word copy after it was
+reviewed). The reviewer opens the Word file and the page side by side (no diff viewer) and chooses:
+
+- **Incorporate** — the Word change is brought into the page by hand, which saves a new official
+  version;
+- **Decline** — the reason is recorded; no content edit is made.
+
+Both record the exact Word hash looked at and the profile. The file can then be archived in a later
+batch, provided its hash still matches the one recorded. A further Word edit puts it back on the
+exceptions list.
 
 - A **changed, missing or unreadable** file stays on the exceptions list until the responsible
   person resolves it. Which copy staff are sent to depends on the SOP's state, not on the
-  exception: before acceptance the Word file stays official; after acceptance the Binder page does.
-- The Binder page is never overwritten automatically.
-- After a move is verified, the actual archive destination is recorded on the SOP record
-  (`ArchivedPath`, `ArchivedAt`).
+  exception: before publish the Word file stays official; after publish the Binder page does.
+- The Binder page is never overwritten automatically after publish.
+- After a move is verified, the actual archive destination and batch are recorded on the SOP
+  record (`ArchivedPath`, `ArchivedAt`, `ArchiveBatch`) and in the archive inventory (§8.4).
 
 ### 6.7 Importing: one SOP per Word file
 
@@ -296,14 +371,22 @@ title. Re-running it is safe:
 
 - Two different Word files with the same title (for example `Opening.doc` and `Opening.docx` in
   one folder) are two SOPs, and both are imported.
-- A Word file that already has an SOP record is **never imported again and never overwritten**:
-  - unchanged (same content hash): skipped;
-  - changed, and its SOP is still **Imported** or **Flagged**: it is flagged in **Review imports**
-    with the reason "The Word original has changed since it was imported";
-  - changed, and its SOP is **Official**: the Binder page stays official (§6.6); the reason is
-    recorded on the SOP for the exceptions list;
+- A Word file that already has an SOP record never creates a second SOP:
+  - **unchanged** (hash equals `ConvertedHash`): skipped. Its working copy, and its review if it
+    has one, are kept;
+  - **changed, before go-live** (SOP is Imported, Flagged or Reviewed): **converted again** into
+    the same working-copy page as a new page version. The earlier version stays in the page's
+    history, so a reviewer's hand fixes can be copied across. `ConvertedHash` is updated, any review
+    is cleared, and the SOP goes back to **Flagged** with the reason "The Word original changed;
+    converted again". It needs another review;
+  - **changed, and its SOP is Official**: never re-converted. The Binder page stays official
+    (§6.6); the reason is recorded on the SOP for the exceptions list;
   - its SOP is retired: skipped.
-- Each skip and its reason is in the import report.
+- Each skip, re-conversion and its reason is in the import report.
+- The importer is the **migration tool**. It is run before go-live (as often as needed, to pick up
+  new and changed Word SOPs) and is not used for SOPs after go-live; new SOPs then come from §6.8.
+  After go-live an SOP-area import is refused before anything is written, with a message pointing
+  to §6.8's Import Word document.
 
 **Importing one department.** The source path is always taken under the **SOP root** (the folder
 the app syncs, `FolderSync:Sop:Root`), never under the folder being imported, so it matches the
@@ -317,7 +400,8 @@ has no Word files to import, or when **no** file is in the file catalog (almost 
 `--sop-root` or `--catalog-db`). A single file missing from the catalog is still imported and
 shows as an exception in Review imports. Docs imports (`--module doc`) do not use `--sop-root`.
 
-Pilot import of one department, on DECO-HOST, with the data directory `C:\DecoSOP`. Preview with
+Importing one department for review, on DECO-HOST, with the data directory `C:\DecoSOP`. Departments
+can be imported and reviewed one after another before go-live; staff see no change. Preview with
 `--dry-run` first (it writes nothing and reports how many files the catalog matched), then run it
 without:
 
@@ -326,8 +410,43 @@ C:\DecoSOP\DecoSOP.exe import-online "<SOP root>\<Department>" --sop-root "<SOP 
 ```
 
 `<SOP root>` is exactly the value of `FolderSync:Sop:Root` in `appsettings.Production.json`, and
-`<Department>` the pilot department's folder under it (§10). The CSV report is written beside
+`<Department>` the department's folder under it. The CSV report is written beside
 `decosop-online.db`.
+
+**Forms are not SOPs.** A Word file that is a form (template, sign-in sheet, consent form) stays a
+Word file (D2). The reviewer marks its imported record **Not an SOP** in Review imports
+(`MarkNotSop`): the working copy is soft-deleted, and the Word file is left in place and shown as an
+ordinary Word file — never published and never on the migration list. (This is deliberately not
+Retire: a retired SOP's Word file is hidden.) (Folders that hold only forms can be skipped at import instead; which folders those
+are is listed during the rehearsal, §8.3.)
+
+### 6.8 New SOPs after go-live: no file moving
+
+After go-live a staff member creates a new SOP in one of two ways, both in the SOP area of the
+Library, both ending as an **Official** Binder page through `CreateBinderSop` (§6.3), reported as
+**New in Binder** (§6.5):
+
+1. **New page** — write it in the Binder editor, as today.
+2. **Import Word document** — choose a `.docx` (or `.doc`) file from the PC in the browser, and the
+   section and title. The app converts it with the same converter and sanitiser the importer uses
+   and **shows a preview** of the converted page. The author can then:
+   - **Save as SOP page** — creates the Official page from the preview;
+   - **Edit before saving** — opens the converted content in the editor; saving creates the page;
+   - **Cancel** — nothing is kept.
+
+Rules:
+
+- No watched folder, no import queue, nothing written into the synced folders, and nothing to move
+  afterwards.
+- The uploaded Word file is used only for the conversion and is **not kept** once the page is saved
+  or the import is cancelled (D19). Its SHA-256 and original file name are recorded on the SOP
+  record for provenance (`SourceHash`; `SourceRelativePath` holds `upload:<file name>`, with no
+  catalog ID), so the report can say where it came from. Permanent retention of uploads is a later
+  decision only if Jennifer asks for it.
+- Upload size is limited (the existing upload limit), and files that are not Word documents are
+  refused with a reason.
+- A Word file that staff save into a synced SOP folder after go-live is shown like any other synced
+  Word file (§7.2). It is not an SOP and is not imported automatically.
 
 ## 7. Library screens
 
@@ -345,40 +464,113 @@ C:\DecoSOP\DecoSOP.exe import-online "<SOP root>\<Department>" --sop-root "<SOP 
 - **Favorites, To Review and custom lists** open in the same middle column, **grouped by
   section**. Their entries open through the same route as normal browsing (§6.2).
 
-### 7.2 Buttons by type
+### 7.2 What opens where (D20)
 
-| Item | Primary action |
-|---|---|
-| Official SOP page | **Edit page** (online editor) |
-| Imported / Flagged SOP | **Open original** (staff); the working copy opens only from **Review imports** (§6.1) |
-| Excel workbook | **Open in Excel** |
-| Word file (not an SOP, or not yet official) | **Open in Word** / **View** |
-| PDF, image, scan | **View file** |
+**The rule: click to read, Edit to change.**
+
+1. **Clicking an item** — its title or its row, in the middle column, a list, search results or the
+   start page — **reads it in the right-hand column**. It never launches a desktop app and never
+   starts a download.
+2. **Only an explicit Edit** changes anything: **Edit page** opens the Binder editor; **Edit in
+   Word / Excel / PowerPoint** opens the native app. Edit buttons appear in the right-hand column
+   (the page or the viewer), not on middle-column rows.
+3. **Download** is only ever an explicit button in the viewer, never the default action.
+
+| Item | Click shows (right-hand column) | Edit |
+|---|---|---|
+| Official SOP | The Binder page (HTML) | **Edit page** → Binder editor |
+| SOP not yet published (Imported, Flagged, Reviewed; before go-live) | The Word file in the viewer, as a preview | **Edit in Word**. The viewer notes that editing the Word file means the SOP must be reviewed again (§6.6) |
+| Retired SOP (old link or list entry) | "This SOP is retired" notice | None |
+| Pre-pilot page (D15) | The page, read-only, labelled "Pre-pilot, not an official SOP" | None |
+| Docs page | The Binder page | **Edit page** → Binder editor |
+| Word file (form or other document), Excel workbook, PowerPoint | The viewer, with a preview | **Edit in Word / Excel / PowerPoint** |
+| PDF, image | The viewer, shown inline | None (as v2.2.3) |
+| Other file types | The viewer: file details | **Download** only |
+
+**Previews.** Word, Excel and PowerPoint previews are made **on the DecoLibrary host** by
+LibreOffice converting the file to PDF. Staff PCs do not need LibreOffice. **When a preview cannot
+be made** (LibreOffice missing on the host, conversion failed or timed out), the viewer **says why**
+in plain words (for example "Preview isn't available: the server can't convert Word files right
+now") and offers explicit choices: **Edit in Word/Excel** (when the item can be edited) and
+**Download**. Neither happens until the person clicks one.
+
+**Where staff open Office files.** Edit in Word/Excel uses the `ms-word:` / `ms-excel:` links built
+from the Open-in-Office base setting (§5). From staff PCs that base must be the SharePoint/OneDrive
+URL or a UNC path; checking the live value on DECO-HOST is part of the rehearsal (§8.3).
+
+**Tests.** No middle-column row, list entry or search result link is an `ms-word:`, `ms-excel:`,
+`ms-powerpoint:` or download link; the viewer of every Word/Excel/PowerPoint file offers Edit; the
+no-preview viewer shows the reason and both choices.
 
 ### 7.3 Naming
 
 Header and window title read **DecoLibrary**. Navigation shows **SOPs** and **Docs**. Nothing else
 is renamed (D9).
 
+### 7.4 Behaviour baseline (what staff had before)
+
+Every PR review compares the change with this baseline. Any difference staff would notice must be
+listed in the PR description and approved by Jennifer; a difference that is not listed is a
+must-fix.
+
+| Item | v2.2.3, Local mode (installed on DECO-HOST) | Online Binder before PR #7 (`main` at `b7c7f41`) |
+|---|---|---|
+| Word file | Click → viewer: LibreOffice PDF preview + details; **Open in Word** button in the viewer | Not shown in Online mode; the imported Binder page stood in |
+| Excel workbook | Click → viewer (preview); **Open in Excel** in the viewer | — |
+| PDF, image | Click → viewer, shown inline | — |
+| Binder page | — | Click → the page as HTML; **Edit** → Binder editor |
+| No preview possible | Viewer shows details and **Download** | — |
+| Office links | Only from inside the viewer | — |
+| Layout | Folder tree with files, viewer on the right; Local/Online switch | Tree with the folder's pages under "Contents"; middle column only for a list |
+| Favorites | Sidebar Favorites block | Same |
+
+Differences already approved: the three-column layout, removal of the Local/Online switch and of
+the sidebar Favorites block, one Upload and one New subfolder per section (PR #8). Known difference
+**not yet fixed**: PR #8 put direct Office links on middle-column rows ("Open original", "Open in
+Word/Excel"); §7.2 removes them.
+
 ## 8. Release plan
 
 ### 8.1 Pull requests (each reviewed and merged separately)
 
-1. **Sop module — first complete workflow.** Sop projects in the ZO shape; SOP record, states,
-   accept (single and by section, with the hash check), flag, retire; every page write routed
-   through a Sop operation (§6.3); official versions; Binder-only SOPs; the "official copy" lookup
-   used when an Official SOP's Word file is opened or found (§6.2; no legacy Favorites carry-over,
-   D14); the Review imports screen (§6.1); `SavedBy` with its column upgrade step (§6.4);
-   importer records source path, catalog ID and hash, creates SOP records, matches by source
-   rather than title (§6.7), and upgrades an existing Binder database the same way the app does.
-   Tests per §8.2.
-2. **Library layout.** OneNote-style three columns (§7), buttons by type, DecoLibrary header.
-3. **Report and safety.** "Changes since switching" report (§6.5); changed-originals exceptions
-   (§6.6); **automatic verified Binder backup** (scheduled SQLite backup of `decosop-online.db` to
-   a folder outside the synced folders, checked with an integrity check, several kept);
-   ImageSharp update for the known advisory.
-4. **Module moves (can follow the pilot).** `Pages`, then `File`, then `Search` into `_Modules`,
-   one PR each, no behaviour change.
+Every review checks the change against this spec, the §8.2 tests and the **§7.4 baseline**.
+
+1. **Sop module — first complete workflow.** *Merged (PR #7).* Sop projects in the ZO shape; SOP
+   record, states, accept, flag, retire; every page write routed through a Sop operation (§6.3);
+   official versions; Binder-only SOPs; the "official copy" lookup (§6.2, D14); Review imports;
+   `SavedBy` with its column upgrade; importer by source (§6.7).
+2. **Library layout.** *Merged (PR #8).* Three columns (§7), DecoLibrary header, retired SOPs
+   hidden, one Upload and New subfolder per section.
+3. **What opens where (§7.2).** Rows read in the right-hand column; Edit buttons only in the page or
+   viewer; the no-preview viewer explains why and offers Edit and Download. Removes the row Office
+   links PR #8 added. Small; can go before PR 4.
+4. **Migration and go-live** (the old "PR 3", rewritten for D16–D18):
+   - the **Reviewed** state: `MarkSopReviewed` (single and by section) recording `ReviewedHash` and
+     `ReviewedPageVersion`; any save in Review imports returns a Reviewed SOP to Flagged (§6.1);
+   - **Not an SOP** for forms (§6.7);
+   - importer: re-convert a changed source before go-live as a new page version, keep `SourceHash`,
+     update `ConvertedHash`, clear the review (§6.7); refuse SOP-area imports after go-live;
+   - **`PublishReviewedSops`**: one transaction, re-checks both fingerprints, official version 1 =
+     the reviewed page version; a **go/no-go screen** (read-only query) listing what would be
+     published and what would not, and why;
+   - **migration list and archive batches**: `PrepareArchiveBatch` (command: rechecks hashes,
+     records the batch and its exceptions), a read-only batch screen and CSV, and
+     `ConfirmArchiveBatch` (command, after the manual OneDrive move: records `ArchivedPath`,
+     `ArchivedAt`, `ArchiveBatch` only after verifying, §8.4);
+   - exceptions: **Incorporate** / **Decline** for an Official SOP's changed Word file (§6.6);
+   - the "Changes since switching to Binder" report (§6.5);
+   - **automatic verified Binder backup**: scheduled SQLite backup of `decosop-online.db` to a
+     folder outside the synced folders and outside `C:\DecoSOP-backup-2026-12-03-070034`, checked
+     with an integrity check, several kept (retention chosen after checking DECO-HOST's free space);
+   - ImageSharp update for the known advisory.
+   Keep it simple: Word and the page side by side, no diff viewer, no automatic file mover.
+5. **Import Word document (§6.8).** Upload, preview the conversion, save as an Official SOP page;
+   the upload is not kept.
+6. **Sync script.** Remove the automatic `--resync` fallback from the scheduled rclone task written
+   by `installer/Configure-DecoSOP-Sync.ps1` (§8.3), so a failed run stops and reports instead of
+   resyncing. Changing the live task on DECO-HOST is a separate approval.
+7. **Module moves (can follow go-live).** `Pages`, then `File`, then `Search` into `_Modules`, one
+   PR each, no behaviour change.
 
 ### 8.2 Tests required before release
 
@@ -386,9 +578,26 @@ is renamed (D9).
 - The four §6.3 acceptance tests (51+ saves; simultaneous saves; restore; failed official-version
   write on real SQLite).
 - No screen can change or delete an SOP page without going through a Sop operation.
-- Accept-by-section skips Flagged SOPs and SOPs that fail the hash check.
-- Hash check: changed content blocks acceptance and archiving; a modified-time change alone does
-  not; missing and unreadable files go to the exceptions list.
+- **Review and publish (D17):**
+  - Mark reviewed records the Word hash and the exact page version; staff still open the Word file.
+  - A save in Review imports after review returns the SOP to Flagged.
+  - A Word change after review blocks publish for that SOP; an unchanged one publishes.
+  - Publish makes official version 1 exactly the reviewed page version (same title and HTML), even
+    if the importer ran again in between with an unchanged source.
+  - Publish re-imports nothing.
+  - A failed publish (forced, real SQLite) leaves every SOP unpublished.
+  - Section review skips Flagged SOPs and SOPs that fail the hash check.
+- **Importer before go-live:** an unchanged source keeps its working copy and review; a changed
+  source becomes a new page version (the earlier version still in history), with the review
+  cleared and the reason recorded; an Official SOP's changed source is never re-converted; an
+  SOP-area import after go-live is refused and writes nothing.
+- **Not an SOP:** the form's Word file shows and opens as an ordinary Word file, and never appears
+  on the migration list.
+- Hash check: changed content blocks review, publish and archiving; a modified-time change alone
+  does not; missing and unreadable files go to the exceptions list.
+- **Archive batches:** a batch contains only published SOPs whose hash matches `ReviewedHash`;
+  forms and other files in the same folder are never in it; Confirm records the archive data only
+  for verified files; Incorporate and Decline record the hash looked at.
 - Redirect: while an Official SOP's Word file is in the catalog, the file, its search hit and a
   list entry pointing at it all lead to the page.
 - **After archiving (documented behaviour, D14):** the sync removes the archived file's Favorite;
@@ -396,17 +605,20 @@ is renamed (D9).
   appears once. A file that stays in place keeps its Favorite.
 - **Same path, different file:** after archiving, put an unrelated Word file at the old path. It
   gets a new catalog ID and opens normally. Catalog IDs are not reused.
-- **Failed archive check after acceptance:** edit the Word file after its SOP is Official. The file
+- **Failed archive check after publish:** edit the Word file after its SOP is Official. The file
   is not moved, it goes on the exceptions list, and opening the Word file still leads to the
   Binder page throughout.
 - A Binder-only SOP becomes Official on first save and appears in the report as "New in Binder".
-- Imported and Flagged working copies open only from Review imports; browsing, search and lists
-  open the Word original.
+- **Import Word document (§6.8):** the preview matches the saved page; Cancel keeps nothing; the
+  uploaded file is not kept on disk; a non-Word file is refused; the result is Official and "New in
+  Binder".
+- **What opens where (§7.2):** the tests listed there.
+- Imported, Flagged and Reviewed working copies open only from Review imports; browsing, search and
+  lists open the Word original.
 - `SavedBy` column upgrade on a copy of an existing Binder database.
 - Importer run against an **existing** Binder database creates the new tables and columns.
 - Importer by source (§6.7): two distinct sources with the same title both import; re-running an
-  unchanged source creates no duplicate; re-running a changed source never overwrites: an Imported
-  SOP is flagged in Review imports with the reason, an Official one stays official.
+  unchanged source creates no duplicate.
 - Importing one department (§6.7): a department-folder import stores catalog-matching paths and
   keeps the department folder; importing from the SOP root afterwards creates no duplicates; a
   folder outside `--sop-root` is refused; an SOP import matching no catalog file is refused; an SOP
@@ -414,47 +626,116 @@ is renamed (D9).
   of a folder with no Word files is refused and creates no database.
 - All existing tests, including the 19 folder-sync regressions, still pass.
 
-### 8.3 Before installing on DECO-HOST
+### 8.3 Rehearsal, before installing on DECO-HOST
+
+Nothing here reads practice data or file names on office machines: counts and folder names only.
+The rclone configuration is never opened.
 
 1. **Rehearse the import** into a fresh database from a copy of the server's current SOP files.
-   Check counts, skipped folders, and a sample of complex SOPs (tables, images, links).
-   *(The 1,038-page Binder on Jennifer's PC is a trial; it is not carried over unless decided.)*
+   Check counts, skipped folders, which folders hold only forms (§6.7), and a sample of complex
+   SOPs (tables, images, links). *(The 1,038-page Binder on Jennifer's PC is a trial; it is not
+   carried over unless decided.)*
 2. **Rehearse a second import into that same database** (and into a copy of an older Binder
-   database), to prove the importer upgrades an existing database — not only a fresh one.
-3. **Upgrade test** on a copy of the v2.2.3 database: install the release candidate, confirm the
+   database), to prove the importer upgrades an existing database and keeps reviews of unchanged
+   sources.
+3. **Rehearse go-live** on that copy: review a sample, change one reviewed Word file and one
+   reviewed page, run the go/no-go screen and Publish; confirm the two changed SOPs were held back
+   and the rest became official with exactly the reviewed content.
+4. **Upgrade test** on a copy of the v2.2.3 database: install the release candidate, confirm the
    catalog, favorites and sync still work and the new tables are created.
-4. **Staff-PC test:** from an ordinary staff PC, browse, search, open a page, edit it. Open a test
-   workbook in Excel, save a harmless change, and reopen it from a **second** PC to confirm the
-   change arrived. This requires **Open in Office** to be switched to the SharePoint/OneDrive URL.
-5. **Binder backup restore test:** restore the automatic Binder backup and open an edited page
-   with its history and official versions.
-6. **Fresh stopped-service backup** of `C:\DecoSOP` data (service name exactly `DecoSOP`).
-7. Release, then install — each with Jennifer's separate approval.
+5. **Staff-PC editing.** Check the live Open-in-Office base on DECO-HOST (today it may still be
+   "Local path (same machine only)", which does not work from staff PCs; the value is unverified).
+   It must be the SharePoint/OneDrive URL or a UNC path. Then, from an ordinary staff PC: browse,
+   search, open a page, edit it; open a test workbook with **Edit in Excel**, save a harmless
+   change, and reopen it from a **second** staff PC to confirm the change arrived.
+6. **Office preview on DECO-HOST.** Record "Office preview not yet verified on DECO-HOST" until a
+   Word and an Excel preview are shown working there. Check whether LibreOffice is installed on
+   DECO-HOST (count-only check of the install path). LibreOffice also extracts search text from
+   legacy `.doc`, `.xls` and `.ppt` files; its absence is a possible cause of the 10 files that
+   could not be read at the 2026-12-03 sync.
+7. **rclone checks (D18).** On DECO-HOST, read the **actual** scheduled sync task and the script it
+   runs (not `rclone.conf`), and confirm:
+   - the script has **no automatic `--resync` fallback**. The script the installer writes today has
+     one (`if ($LASTEXITCODE -ne 0) { ... --resync ... }`): a failed run would copy moved files back
+     into the synced folders. It must be removed (PR 6) and the live task updated, with Jennifer's
+     approval, before anything is moved;
+   - the `--max-delete` limit (50 in the installer's flags): files moved out of the synced folders
+     count as deletions, so **each archive batch stays below the limit** (at most 40 files);
+   - the rclone version, and that two consecutive runs after a test move are quiet (nothing copied
+     back, nothing deleted that should stay).
+   Rehearse one move of a **test** file to the archive folder and back.
+8. **New subfolder reaches OneDrive** (from PR #8): create a test subfolder on DECO-HOST and see it
+   in OneDrive. Removing it afterwards is Jennifer's call.
+9. **Area root at real size** (from PR #8): selecting the SOPs or Docs root with the real catalog is
+   not slow.
+10. **Binder backup restore test:** restore the automatic Binder backup and open an edited page
+    with its history and official versions.
+11. **Rollback rehearsal:** on the copy, restore the pre-publish Binder backup and confirm staff are
+    back to reading Word, and move the rehearsal's test file back from the archive using the
+    inventory.
+12. **Fresh stopped-service backup** of `C:\DecoSOP` data (service name exactly `DecoSOP`), outside
+    the synced folders. `C:\DecoSOP-backup-2026-12-03-070034` is kept until the Binder release passes
+    acceptance.
+13. Release, then install — each with Jennifer's separate approval.
 
-### 8.4 Pilot and rollout
+### 8.4 Rollout: review, go-live, archive
 
-**Stage 1 — Ready to archive**
+**Phase A — Review, department by department (staff see no change)**
 
-1. **Pilot department** (small). Start fresh: import that department's current Word SOPs with
-   the command in §6.7 (`--sop-root` set to the synced SOP root), check, accept by section, staff
-   use it.
-2. Stage 1 passes when checks 1–3 in §1 work for that department's staff on ordinary staff PCs.
+1. Install the release (with its own approval). Staff keep reading Word SOPs as now.
+2. For each department in turn: import with the §6.7 command, review in Review imports, fix
+   conversions, mark forms **Not an SOP**, **Mark reviewed** (by SOP or by section).
+3. Re-run the importer whenever Word SOPs change or are added; only changed or new sources are
+   converted again and need another review.
+4. **Announce the go-live date** to staff once the end of review is in sight, with the maintenance
+   window and a **Word SOP freeze** from the go/no-go to the end of the archive (no edits to Word
+   SOPs; forms and workbooks are not frozen).
 
-**Stage 2 — Archive and complete**
+**Phase B — Go/no-go (the day before, and again at the start of the window)**
 
-3. **Before moving any Word originals:** remove the auto-`--resync` fallback from the rclone sync
-   script (it can bring moved files back), and preview the sync's planned changes.
-4. Build the move list from SOPs that are Official **and** pass the hash check again (§6.6).
-   Files that fail are not moved and go on the exceptions list. Which copy stays official follows
-   the SOP's state: Imported and Flagged SOPs stay official in Word; an Official SOP that fails the
-   check stays official in the **Binder**, and the reviewer reconciles the Word edit.
-5. **Archive** those originals via OneDrive web "Move to", into the archive folder.
-6. Verify each move (file present in the archive, gone from the synced folder, sync quiet), then
-   record `ArchivedPath` / `ArchivedAt`.
-7. **Pilot complete** when checks 4–6 in §1 pass: recover one archived original (this also proves
-   the archive is covered by the server backups); open accepted pages through the Library,
-   by browsing and search; restore a Binder backup and find the official history.
-8. Repeat per department.
+5. Run the importer once more and open the go/no-go screen: every SOP on the list is Reviewed and
+   unchanged since review. Anything not ready is listed with its reason.
+6. Jennifer decides: **go**, **hold the switch** (if something important is unresolved), or go
+   with named SOPs left out (they stay Word-official and on the exceptions list until reviewed and
+   published on their own, §6.1).
+
+**Phase C — Go-live window**
+
+7. Stopped-service backup of `C:\DecoSOP` (service exactly `DecoSOP`) and a verified Binder
+   backup (integrity check) **before publishing**. This is the rollback point.
+8. **Publish** (`PublishReviewedSops`). Check a sample of pages open as official, by browsing and
+   search, from a staff PC.
+9. Confirm the rclone checks in §8.3 item 7 still hold on the live task (no `--resync` fallback;
+   batch size under `--max-delete`).
+10. **Archive in batches.** For each batch (at most 40 files, one department or part of one):
+    - `PrepareArchiveBatch` rechecks each file's hash against `ReviewedHash`; a file that fails is
+      left in place on the exceptions list (§6.6);
+    - export the batch's file list; move exactly those files with OneDrive web "Move to" into the
+      archive folder, same department structure. Forms and other files beside them stay put;
+    - wait for the next sync and confirm: each file is in the archive, gone from the synced folder,
+      and the sync is quiet (nothing copied back);
+    - `ConfirmArchiveBatch` records `ArchivedPath`, `ArchivedAt` and `ArchiveBatch`, and adds the
+      batch to the **archive inventory** (SOP, original path, hash, archive path, batch, verified by
+      and when). The inventory CSV is saved outside the synced folders, beside the Binder backups.
+    Stop at the first batch that does not verify; nothing further moves until it is understood.
+11. End of window: lift the Word SOP freeze. Staff now read and edit SOPs in the Binder (D5).
+
+**Rollback**
+
+- **Before any batch has moved:** restore the pre-publish Binder backup; staff read Word again.
+  Word files were never touched.
+- **After some batches have moved:** move those files back from the archive using the inventory,
+  wait for a quiet sync, then restore the pre-publish Binder backup.
+- **After staff have edited published pages:** restoring the backup loses those edits; use the
+  "Changes since switching to Binder" report and D4 instead. Jennifer decides on any rollback.
+
+**Phase D — Archive complete**
+
+12. Checks 5–7 in §1 pass: recover one archived original from the archive (this also proves the
+    archive is covered by the server backups); open published pages through the Library, by
+    browsing and search; restore a Binder backup and find the official history.
+13. Work through the exceptions list (Incorporate / Decline, §6.6), archiving resolved files in a
+    later batch.
 
 ## 9. Out of scope (planned or possible later)
 
@@ -463,6 +744,9 @@ is renamed (D9).
 | **Employee review / acknowledgment** | Planned SOP feature. Assignments point to an **official version**, which §6.3 already keeps. Needs real sign-in first, and likely draft-and-publish (Option B). |
 | Sign-in / verified identity | Required before acknowledgments mean anything. |
 | Docs business module | Only when a real document rule appears (issuing forms, replacing manuals, retention). |
+| Keeping uploaded Word files (§6.8) | Not kept; only if Jennifer asks later. |
+| Automatic file mover | Archive moves stay manual, by verified batch (§8.4). |
+| Diff viewer | Word and page side by side instead (§6.6). |
 | Dapper, SQL Server | Separate decisions; only `*.Infrastructure` changes. |
 | PDF→HTML, Word exporter | Not planned (D2, D4). |
 | Renaming service, repo, installer, paths | Not in the pilot (D9). |
@@ -470,18 +754,25 @@ is renamed (D9).
 
 ## 10. Open decisions for Jennifer
 
-**Settled:** branch flow (D13) and Docs pages (D11), both 2026-12-03.
+**Settled:** branch flow (D13) and Docs pages (D11), 2026-12-03; one go-live date, review separate
+from live, archive in verified batches, future SOPs without file moving, what opens where
+(D16–D20), 2026-12-07.
 
-**Before the staff pilot**
+**Before review starts**
 
-1. **Pilot department** — which one.
-2. **Reviewer** — the named person (or people) who owns Review imports and the exceptions list.
+1. **Reviewer** — the named person (or people) who owns Review imports and the exceptions list.
+2. **Department order** for review (all departments go live together).
 
-**Before moving any Word files**
+**Before go-live**
 
-3. **Archive folder** — exact OneDrive location (outside the synced SOP folder).
+3. **Go-live date and maintenance window**, and when it is announced to staff.
+4. **Archive folder** — exact OneDrive location (outside the synced SOP folder).
+5. **Can DECO-HOST read the archive folder?** If yes (synced read-only to DECO-HOST, an rclone
+   change needing approval), Confirm archive verifies each file's hash in the archive. If no, it
+   records "confirmed by <profile>" after the manual check. The same answer decides how an archived
+   original is recovered (§8.4 step 12).
 
 **Separate**
 
-4. **GitHub runner on DECO-HOST** (`actions.runner.Susguine-decosop.DECO-HOST`) — stopped since
+6. **GitHub runner on DECO-HOST** (`actions.runner.Susguine-decosop.DECO-HOST`) — stopped since
    2026-12-03, unused by releases; leave stopped or remove.
