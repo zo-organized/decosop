@@ -10,6 +10,7 @@
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @inject DecoSOP.Services.Library.OfficialCopyLookup Sops
+@inject RetiredSopCheck Retired
 @implements IDisposable
 
 @if (IsSop)
@@ -18,7 +19,12 @@
 }
 <PageTitle>@(document?.Title ?? Noun) - DecoLibrary</PageTitle>
 
-@if (officialCopy is not null)
+@if (retired)
+{
+    @* A retired SOP's Word original: hidden even while the file is still on disk (spec §6.1). *@
+    <RetiredSopNotice />
+}
+else if (officialCopy is not null)
 {
     @* An Official SOP's Word original: readers are sent to the official page (spec §6.2). *@
     <div class="home-container">
@@ -165,6 +171,7 @@ else
 
     private IFileNode? document;
     private Sop.Application.Queries.GetOfficialCopies.OfficialCopy? officialCopy;
+    private bool retired;
     private string categoryPath = string.Empty;
     private bool isFavorited;
     private bool converting;
@@ -205,10 +212,13 @@ else
         // Decided by the stored catalog ID alone. While the Word file is in the catalog, every way
         // to it (browsing, search, lists) leads to the Binder page. After archiving only a saved
         // /sops/{id} address still arrives here; lists and Favorites no longer point at it (D14).
-        officialCopy = IsSop ? await Sops.ForSourceAsync(Id) : null;
-        if (officialCopy is not null)
+        retired = IsSop && await Retired.IsRetiredFileAsync(LibraryArea.Sops, Id);
+        officialCopy = IsSop && !retired ? await Sops.ForSourceAsync(Id) : null;
+        if (retired || officialCopy is not null)
         {
             document = null;
+            openUri = null;
+            openApp = null;
             return;
         }
         document = await LoadDocumentAsync();

@@ -47,6 +47,9 @@ internal sealed class SopBinder : IDisposable
     public ISopUnitOfWork Uow { get; }
     public ISopReader Reader { get; }
     public Notifier Notify { get; } = new();
+
+    /// <summary>The app-wide "something changed" signal that list services in a circuit listen to.</summary>
+    public SyncNotificationService Sync { get; } = new();
     public ISourceFileCatalog Catalog { get; set; }
     public OnlineFactory Online { get; }
     public CatalogFactory CatalogDb { get; }
@@ -78,12 +81,16 @@ internal sealed class SopBinder : IDisposable
 
     // ---- the Library module, wired like the app ----
     public string DocsRoot => Path.Combine(Dir, "Docs");
-    public SopStandingsReader Standings => new(SopsForPages, new GetSopsForSourcesQueryHandler(Reader));
+    public SopStandingsReader Standings => new(SopsForPages, new GetSopsForSourcesQueryHandler(Reader),
+        new global::Sop.Application.Queries.GetRetiredSops.GetRetiredSopsQueryHandler(Reader));
     public CatalogLibrary LibraryCatalog => new(CatalogDb);
     public BinderLibrarySections LibraryBinder => new(Online);
     public GetSectionTreeQueryHandler SectionTree => new(LibraryCatalog, LibraryBinder);
     public GetSectionContentsQueryHandler SectionContents => new(LibraryCatalog, LibraryBinder, Standings);
     public GetItemDestinationsQueryHandler Destinations => new(Standings);
+    public global::Library.Application.Queries.GetRetiredItems.GetRetiredItemsQueryHandler RetiredItems => new(Standings);
+    public RetiredSopCheck RetiredCheck => new(Destinations, RetiredItems);
+    public SearchHitLinks HitLinks => new(Destinations, Links, RetiredCheck);
     public LibraryLinks Links => new(new OfficeLinkSettings(null, Root, null, DocsRoot));
 
     public ClientIdentityService Identity(int? userId = null)
@@ -107,7 +114,7 @@ internal sealed class SopBinder : IDisposable
         var db = CatalogDb.CreateDbContext();
         var prefs = new UserPreferenceService(db, identity);
         var cache = new DataCacheService(new SopFileService(db), new DocumentService(db), prefs, db);
-        return new UserListService(CatalogDb, Online, prefs, cache, identity, new ContextMenuState(), Destinations, Links);
+        return new UserListService(CatalogDb, Online, prefs, cache, identity, new ContextMenuState(), Destinations, Links, RetiredItems, Sync);
     }
 
     // ---- seeding ----

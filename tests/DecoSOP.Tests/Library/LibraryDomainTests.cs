@@ -112,9 +112,57 @@ public sealed class LibraryDomainTests
         Assert.Equal(new PageTarget(LibraryArea.Sops, 7), LibraryItemRules.DestinationOfFile(LibraryArea.Sops, 40, SopStanding.Official, 7));
         Assert.Equal(new FileTarget(LibraryArea.Sops, 40), LibraryItemRules.DestinationOfPage(LibraryArea.Sops, 7, SopStanding.Flagged, 40));
         Assert.Equal(ReviewImportsTarget.Instance, LibraryItemRules.DestinationOfPage(LibraryArea.Sops, 7, SopStanding.Imported, null));
-        // A retired SOP's original is an ordinary file again; Docs never has SOP rules.
-        Assert.Equal(new FileTarget(LibraryArea.Sops, 40), LibraryItemRules.DestinationOfFile(LibraryArea.Sops, 40, SopStanding.Retired, 7));
+        // A retired SOP's original (and its page) open as retired, never as the file; Docs never has SOP rules.
+        Assert.Equal(new RetiredSopTarget(LibraryArea.Sops, new ItemRef(ItemOrigin.SyncedFile, 40)),
+            LibraryItemRules.DestinationOfFile(LibraryArea.Sops, 40, SopStanding.Retired, 7));
         Assert.Equal(new FileTarget(LibraryArea.Docs, 40), LibraryItemRules.DestinationOfFile(LibraryArea.Docs, 40, SopStanding.Official, 7));
+    }
+
+    // ---- retired SOPs (spec §6.1) ----
+
+    [Fact]
+    public void ARetiredSop_IsHiddenFromBrowsing_AndOpensAsRetiredWithNoOfficeLink()
+    {
+        var page = Page(7, "Sterilization", SurgeryForms, SopStanding.Retired, source: 40);
+        var original = File(40, "Sterilization.docx", SurgeryForms, SopStanding.Retired, page: 7);
+
+        // Hidden from browsing: neither the page nor the Word original is a row, though the file is still catalogued.
+        Assert.Null(LibraryItemRules.Browse(page));
+        Assert.Null(LibraryItemRules.Browse(original));
+        Assert.Empty(SectionContents.Compose(new SectionKey(LibraryArea.Sops, SurgeryForms), [page], [original]).Items);
+
+        // An old link to either opens as retired: never the file viewer, the page or an Office app.
+        var fromPage = LibraryItemRules.DestinationOf(page);
+        var fromFile = LibraryItemRules.DestinationOf(original);
+        Assert.Equal(new RetiredSopTarget(LibraryArea.Sops, new ItemRef(ItemOrigin.BinderPage, 7)), fromPage);
+        Assert.Equal(new RetiredSopTarget(LibraryArea.Sops, new ItemRef(ItemOrigin.SyncedFile, 40)), fromFile);
+        Assert.False(LibraryItemRules.IsListed(fromPage));
+        Assert.False(LibraryItemRules.IsListed(fromFile));
+    }
+
+    [Fact]
+    public void RetirementIsAboutTheSopRecord_NotTheFileOrTheArea()
+    {
+        // Another Word file (another catalog ID, no SOP record) at the same path is an ordinary file.
+        var newFile = LibraryItemRules.Browse(File(41, "Sterilization.docx", SurgeryForms));
+        Assert.Equal((LibraryItemType.WordFile, ItemActionKind.OpenInWord), (newFile!.Type, newFile.PrimaryAction!.Kind));
+        Assert.True(LibraryItemRules.IsListed(newFile.Destination));
+
+        // Docs has no SOP records (D11): a stray standing there changes nothing.
+        Assert.Equal(new FileTarget(LibraryArea.Docs, 40), LibraryItemRules.DestinationOfFile(LibraryArea.Docs, 40, SopStanding.Retired, 7));
+        Assert.Equal(new PageTarget(LibraryArea.Docs, 7), LibraryItemRules.DestinationOfPage(LibraryArea.Docs, 7, SopStanding.Retired, null));
+    }
+
+    [Fact]
+    public void UploadIsOfferedOnlyWhereASyncedFolderCanTakeTheFile()
+    {
+        var withFolder = SectionContents.Compose(new SectionKey(LibraryArea.Sops, SurgeryForms), [], [], uploadFolderId: 12);
+        var binderOnly = SectionContents.Compose(new SectionKey(LibraryArea.Sops, SurgeryForms), [], []);
+        var topLevel = SectionContents.Compose(new SectionKey(LibraryArea.Sops, SectionPath.Root), [], [], uploadFolderId: 12);
+
+        Assert.Equal((true, 12), (withFolder.CanUpload, withFolder.UploadFolderId));
+        Assert.False(binderOnly.CanUpload);
+        Assert.False(topLevel.CanUpload);   // an area's top level is not a folder
     }
 
     // ---- a section's contents (spec §7.1) ----

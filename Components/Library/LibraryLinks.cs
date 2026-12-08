@@ -20,6 +20,23 @@ public sealed class LibraryLinks(OfficeLinkSettings office)
     /// <summary>The page that selects a section (the middle column shows its contents).</summary>
     public static string SectionHref(SectionKey key) => LibraryLocation.WithSection($"/{AreaSegment(key.Area)}/section", key);
 
+    /// <summary>
+    /// The upload page for a section's synced folder. It carries the section so the middle column
+    /// keeps it; the upload page pre-selects the folder.
+    /// </summary>
+    public static string UploadHref(SectionKey section, int folderId)
+        => LibraryLocation.WithSection($"/{AreaSegment(section.Area)}/upload?categoryId={folderId}", section);
+
+    /// <summary>
+    /// The new-page editor. With a section selected it carries that section, and the editor's
+    /// "Save in" starts there (the author can change it).
+    /// </summary>
+    public static string NewPageHref(LibraryArea area, SectionKey? section)
+    {
+        var href = $"/online/{AreaSegment(area)}/new";
+        return section is { } key && key.Area == area && !key.Path.IsRoot ? LibraryLocation.WithSection(href, key) : href;
+    }
+
     /// <summary>Office links open a desktop app; everything else is a page of this app.</summary>
     public static bool OpensApp(ItemTarget target) => target is OfficeAppTarget;
 
@@ -30,6 +47,9 @@ public sealed class LibraryLinks(OfficeLinkSettings office)
         FileTarget f => $"/{AreaSegment(f.Area)}/{f.FileId}",
         OfficeAppTarget o => OfficeHref(o),
         ReviewImportsTarget => "/review-imports",
+        // The item's own address, which shows the retired notice (never the Word content).
+        RetiredSopTarget { Item.Origin: ItemOrigin.BinderPage } r => $"/online/{AreaSegment(r.Area)}/page/{r.Item.Id}",
+        RetiredSopTarget r => $"/{AreaSegment(r.Area)}/{r.Item.Id}",
         _ => throw new ArgumentOutOfRangeException(nameof(target), target, null),
     };
 

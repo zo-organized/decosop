@@ -10,26 +10,42 @@ public static class LibraryItemRules
 {
     /// <summary>
     /// A page opens itself, except an unaccepted import's working copy: staff are sent to its Word
-    /// original, and the working copy is reached only through Review imports.
+    /// original, and the working copy is reached only through Review imports. A retired SOP's page
+    /// opens as retired.
     /// </summary>
     public static ItemTarget DestinationOf(BinderPage page)
         => DestinationOfPage(page.Area, page.PageId, page.Sop, page.SourceFileId);
 
-    /// <summary>A file opens in the viewer, except an Official SOP's Word original: that opens the official page.</summary>
+    /// <summary>
+    /// A file opens in the viewer, except an Official SOP's Word original (that opens the official
+    /// page) and a retired SOP's Word original (that opens as retired).
+    /// </summary>
     public static ItemTarget DestinationOf(SyncedFile file)
         => DestinationOfFile(file.Area, file.FileId, file.Sop, file.SopPageId);
 
     /// <inheritdoc cref="DestinationOf(BinderPage)"/>
     public static ItemTarget DestinationOfPage(LibraryArea area, int pageId, SopStanding sop, int? sourceFileId)
-        => area == LibraryArea.Sops && sop.IsAwaitingReview()
+    {
+        if (IsRetired(area, sop)) return new RetiredSopTarget(area, new ItemRef(ItemOrigin.BinderPage, pageId));
+        return area == LibraryArea.Sops && sop.IsAwaitingReview()
             ? sourceFileId is int file ? new FileTarget(LibraryArea.Sops, file) : ReviewImportsTarget.Instance
             : new PageTarget(area, pageId);
+    }
 
     /// <inheritdoc cref="DestinationOf(SyncedFile)"/>
     public static ItemTarget DestinationOfFile(LibraryArea area, int fileId, SopStanding sop, int? sopPageId)
-        => IsOfficialSource(area, sop, sopPageId)
+    {
+        if (IsRetired(area, sop)) return new RetiredSopTarget(area, new ItemRef(ItemOrigin.SyncedFile, fileId));
+        return IsOfficialSource(area, sop, sopPageId)
             ? new PageTarget(LibraryArea.Sops, sopPageId!.Value)
             : new FileTarget(area, fileId);
+    }
+
+    /// <summary>
+    /// Whether browsing, search and lists show an item that opens here. A retired SOP is hidden
+    /// everywhere; only an old link or bookmark still reaches it, and that shows the retired notice.
+    /// </summary>
+    public static bool IsListed(ItemTarget destination) => destination is not RetiredSopTarget;
 
     /// <summary>The page as a browsing row, or null when browsing does not show it (a working copy, or retired).</summary>
     public static LibraryItem? Browse(BinderPage page)
@@ -46,12 +62,13 @@ public static class LibraryItemRules
     }
 
     /// <summary>
-    /// The file as a browsing row, or null when an Official SOP's page stands for it, so an accepted
-    /// SOP appears once even while its Word original is still in the catalog.
+    /// The file as a browsing row, or null when an Official SOP's page stands for it (so an accepted
+    /// SOP appears once even while its Word original is still in the catalog), or when it is a
+    /// retired SOP's Word original (hidden even while the file is still on disk).
     /// </summary>
     public static LibraryItem? Browse(SyncedFile file)
     {
-        if (IsRepresentedByOfficialPage(file)) return null;
+        if (IsRepresentedByOfficialPage(file) || IsRetired(file.Area, file.Sop)) return null;
 
         var view = new ItemAction(ItemActionKind.ViewFile, new FileTarget(file.Area, file.FileId));
         var (type, actions) = file.Kind switch
@@ -67,6 +84,9 @@ public static class LibraryItemRules
         };
         return new LibraryItem(file.Ref, file.Title, file.Section, type, DestinationOf(file), actions);
     }
+
+    /// <summary>Retirement belongs to SOP records, so only the SOP area has it (D11).</summary>
+    private static bool IsRetired(LibraryArea area, SopStanding sop) => area == LibraryArea.Sops && sop == SopStanding.Retired;
 
     private static bool IsRepresentedByOfficialPage(SyncedFile file) => IsOfficialSource(file.Area, file.Sop, file.SopPageId);
 

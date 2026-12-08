@@ -1,5 +1,6 @@
 using Core.Application.Messaging;
 using Library.Application.Queries.GetItemDestinations;
+using Library.Application.Queries.GetRetiredItems;
 using Library.Application.Queries.GetSectionContents;
 using Library.Application.Queries.GetSectionTree;
 using Library.Domain;
@@ -14,5 +15,6 @@ public static class DependencyInjection
         (typeof(IQueryHandler<GetSectionTreeQuery, SectionTree>), typeof(GetSectionTreeQueryHandler)),
         (typeof(IQueryHandler<GetSectionContentsQuery, SectionContents>), typeof(GetSectionContentsQueryHandler)),
         (typeof(IQueryHandler<GetItemDestinationsQuery, IReadOnlyDictionary<ItemLocator, ItemTarget>>), typeof(GetItemDestinationsQueryHandler)),
+        (typeof(IQueryHandler<GetRetiredItemsQuery, IReadOnlyCollection<ItemLocator>>), typeof(GetRetiredItemsQueryHandler)),
     ];
 }

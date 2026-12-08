@@ -1,5 +1,6 @@
 using Library.Application.Abstractions;
 using Library.Application.Queries.GetItemDestinations;
+using Library.Application.Queries.GetRetiredItems;
 using Library.Application.Queries.GetSectionContents;
 using Library.Application.Queries.GetSectionTree;
 using Library.Domain;
@@ -105,6 +106,40 @@ public sealed class LibraryHandlerTests
         Assert.Equal(new FileTarget(LibraryArea.Sops, 41), found[items[2]]);
         Assert.Equal(new PageTarget(LibraryArea.Sops, 3), found[items[3]]);
         Assert.Equal(new FileTarget(LibraryArea.Docs, 40), found[items[4]]);
+    }
+
+    [Fact]
+    public async Task RetiredItems_AreTheRetiredPagesAndTheirWordFiles_UnlessAFileWasImportedAgain()
+    {
+        _w.Retired.Add(new RetiredSop(PageId: 7, SourceFileId: 40));
+        _w.Retired.Add(new RetiredSop(PageId: 8, SourceFileId: 41));   // its file was imported again since
+        _w.Retired.Add(new RetiredSop(PageId: 9, SourceFileId: null));  // a retired Binder-only SOP
+        _w.FileSops[40] = new SourceSop(SopStanding.Retired, 7);
+        _w.FileSops[41] = new SourceSop(SopStanding.Imported, 12);
+
+        var retired = await new GetRetiredItemsQueryHandler(_w).HandleAsync(new GetRetiredItemsQuery());
+
+        ItemLocator P(int id) => new(LibraryArea.Sops, new ItemRef(ItemOrigin.BinderPage, id));
+        ItemLocator F(int id) => new(LibraryArea.Sops, new ItemRef(ItemOrigin.SyncedFile, id));
+        Assert.Equal([P(7), P(8), P(9), F(40)], retired.OrderBy(l => l.Ref.Origin).ThenBy(l => l.Ref.Id));
+        Assert.Equal(2, _w.Reads);   // the retired records, then one batch for their files
+
+        // The same rule the destinations query uses.
+        var dest = await new GetItemDestinationsQueryHandler(_w).HandleAsync(new GetItemDestinationsQuery([F(40), F(41)]));
+        Assert.IsType<RetiredSopTarget>(dest[F(40)]);
+        Assert.IsType<FileTarget>(dest[F(41)]);
+    }
+
+    [Fact]
+    public async Task TheSectionQueryCarriesTheSectionsOwnSyncedFolder_ForUpload()
+    {
+        _w.Folders.Add((LibraryArea.Sops, new SectionFolder(Forms, 12)));
+        var withFolder = await new GetSectionContentsQueryHandler(_w, _w, _w).HandleAsync(new GetSectionContentsQuery(new SectionKey(LibraryArea.Sops, Forms)));
+        var binderOnly = await new GetSectionContentsQueryHandler(_w, _w, _w).HandleAsync(
+            new GetSectionContentsQuery(new SectionKey(LibraryArea.Sops, SectionPath.Of("Policies"))));
+
+        Assert.Equal(12, withFolder.UploadFolderId);
+        Assert.False(binderOnly.CanUpload);
     }
 }
 

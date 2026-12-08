@@ -11,6 +11,10 @@
 <aside class="list-panel section-panel" aria-label="@($"Contents of {Vm.Title}")">
     <div class="list-panel-head">
         <h2 class="list-panel-title"><FolderIcon />@Vm.Title</h2>
+        @if (Vm.UploadHref is { } upload)
+        {
+            <a href="@upload" class="item-action section-upload" aria-label="@($"Upload a file to {Vm.Title}")">Upload</a>
+        }
     </div>
 
     @if (Vm.IsLoading)

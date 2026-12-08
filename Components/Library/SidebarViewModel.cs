@@ -16,7 +16,8 @@ public sealed class SidebarViewModel(LibrarySelection selection)
     public string ModeAttribute => Area == LibraryArea.Docs ? "doc" : "sop";
 
     public string HomeHref => LibraryLinks.Home(Area);
-    public string NewPageHref => $"/online/{LibraryLinks.AreaSegment(Area)}/new";
+    /// <summary>New page starts in the selected section (spec §7.2); the editor lets the author change it.</summary>
+    public string NewPageHref => LibraryLinks.NewPageHref(Area, selection.Section);
     public bool ShowsReviewImports => Area == LibraryArea.Sops;
 
     /// <summary>Switching area goes to its start page, which clears the selected section.</summary>

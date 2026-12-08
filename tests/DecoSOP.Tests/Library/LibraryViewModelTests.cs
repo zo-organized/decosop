@@ -1,4 +1,6 @@
 using DecoSOP.Components.Library;
+using DecoSOP.Models;
+using Microsoft.EntityFrameworkCore;
 using Library.Domain;
 using Xunit;
 
@@ -147,5 +149,53 @@ public sealed class LibraryViewModelTests : IAsyncLifetime
         sidebar.FollowLocation(Origin + "/documents/3");
         Assert.Equal("", sidebar.Query);
         Assert.Equal(("/documents", "/online/documents/new", false), (sidebar.HomeHref, sidebar.NewPageHref, sidebar.ShowsReviewImports));
+    }
+
+    [Fact]
+    public async Task TheSelectedSectionHasOneUploadAction_OnlyWhereASyncedFolderCanTakeTheFile()
+    {
+        await _s.B.Binder.CreateSectionAsync(OnlineModule.Sop, "Policies", null);   // a Binder-only section
+        int surgeryFolder;
+        await using (var db = _s.B.CatalogDb.CreateDbContext())
+            surgeryFolder = (await db.SopCategories.SingleAsync(c => c.Name == "Surgery" && c.ParentId == null)).Id;
+        var contents = Contents();
+
+        Go(LibraryLinks.SectionHref(new SectionKey(LibraryArea.Sops, LibraryScene.Surgery)));
+        await contents.LoadAsync();
+        Assert.Equal($"/sops/upload?categoryId={surgeryFolder}&in=sops%2FSurgery", contents.UploadHref);
+
+        Go(LibraryLinks.SectionHref(new SectionKey(LibraryArea.Sops, SectionPath.Of("Policies"))));
+        await contents.LoadAsync();
+        Assert.Null(contents.UploadHref);
+
+        Go("/sops/section?in=sops");   // the area's top level
+        await contents.LoadAsync();
+        Assert.Null(contents.UploadHref);
+    }
+
+    [Fact]
+    public async Task NewPageStartsInTheSelectedSection_ByFullPath_AndCanBeChanged()
+    {
+        var sidebar = new SidebarViewModel(_selection);
+        var binder = (await _s.B.Binder.GetTreeAsync(OnlineModule.Sop)).LocationNames().ToList();
+        int? Default(string href) => NewPageLocation.For(LibraryLocation.SectionOf(Origin + href), LibraryArea.Sops, binder);
+
+        Go(LibraryLinks.SectionHref(new SectionKey(LibraryArea.Sops, LibraryScene.SurgeryForms)));
+        Assert.Equal("/online/sops/new?in=sops%2FSurgery%2FForms", sidebar.NewPageHref);
+        Assert.Equal(_s.SurgeryFormsSection, Default(sidebar.NewPageHref));   // Surgery's Forms, not Front desk's
+        Go(LibraryLinks.SectionHref(new SectionKey(LibraryArea.Sops, LibraryScene.FrontDeskForms)));
+        Assert.Equal(_s.FrontDeskFormsSection, Default(sidebar.NewPageHref));
+
+        // A synced folder with no Binder section yet: top level, with a note; nothing is created.
+        var archive = new SectionKey(LibraryArea.Sops, SectionPath.Of("Archive"));
+        Go(LibraryLinks.SectionHref(archive));
+        Assert.Null(Default(sidebar.NewPageHref));
+        Assert.NotNull(NewPageLocation.MissingNote(archive, LibraryArea.Sops, null));
+        Assert.Equal(binder.Count, (await _s.B.Binder.GetTreeAsync(OnlineModule.Sop)).LocationNames().Count());
+
+        // No section, or another area's: the plain editor.
+        Go("/");
+        Assert.Equal("/online/sops/new", sidebar.NewPageHref);
+        Assert.Null(NewPageLocation.For(new SectionKey(LibraryArea.Docs, LibraryScene.Surgery), LibraryArea.Sops, binder));
     }
 }

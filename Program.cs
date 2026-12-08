@@ -119,6 +119,7 @@ builder.Services.AddScoped<DecoSOP.Components.Library.SectionTreeViewModel>();
 builder.Services.AddScoped<DecoSOP.Components.Library.SectionContentsViewModel>();
 builder.Services.AddScoped<DecoSOP.Components.Library.ListPanelViewModel>();
 builder.Services.AddScoped<DecoSOP.Components.Library.SearchHitLinks>();
+builder.Services.AddScoped<DecoSOP.Components.Library.RetiredSopCheck>();
 builder.Services.AddScoped<DecoSOP.Components.Library.SidebarViewModel>();
 
 builder.Services.AddHttpContextAccessor();
@@ -208,32 +209,38 @@ app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
 // Download / inline-preview / PDF-preview endpoints, mapped once per file module.
-void MapFileApi<TFile>(string module, Func<string> uploadDir) where TFile : class, IFileNode
+void MapFileApi<TFile>(string module, Library.Domain.LibraryArea area, Func<string> uploadDir) where TFile : class, IFileNode
 {
+    // A retired SOP's Word original is never served, even while the file is still on disk (spec §6.1).
+    static IResult RetiredSop() => Results.Text("This SOP is retired.", "text/plain", statusCode: StatusCodes.Status410Gone);
+
     string? Resolve(TFile doc)
     {
         var path = Path.Combine(uploadDir(), doc.StoredFileName);
         return File.Exists(path) ? path : null;
     }
 
-    app.MapGet($"/api/{module}/{{id:int}}/download", async (int id, AppDbContext db) =>
+    app.MapGet($"/api/{module}/{{id:int}}/download", async (int id, AppDbContext db, DecoSOP.Components.Library.RetiredSopCheck retired) =>
     {
+        if (await retired.IsRetiredFileAsync(area, id)) return RetiredSop();
         var doc = await db.Set<TFile>().FindAsync(id);
         var path = doc is null ? null : Resolve(doc);
         return path is null ? Results.NotFound() : Results.File(path, doc!.ContentType, doc.FileName);
     });
 
     // Inline preview (no Content-Disposition: attachment)
-    app.MapGet($"/api/{module}/{{id:int}}/preview", async (int id, AppDbContext db) =>
+    app.MapGet($"/api/{module}/{{id:int}}/preview", async (int id, AppDbContext db, DecoSOP.Components.Library.RetiredSopCheck retired) =>
     {
+        if (await retired.IsRetiredFileAsync(area, id)) return RetiredSop();
         var doc = await db.Set<TFile>().FindAsync(id);
         var path = doc is null ? null : Resolve(doc);
         return path is null ? Results.NotFound() : Results.File(path, doc!.ContentType, enableRangeProcessing: true);
     });
 
     // PDF preview — converts via LibreOffice on first access, then caches
-    app.MapGet($"/api/{module}/{{id:int}}/preview-pdf", async (int id, AppDbContext db) =>
+    app.MapGet($"/api/{module}/{{id:int}}/preview-pdf", async (int id, AppDbContext db, DecoSOP.Components.Library.RetiredSopCheck retired) =>
     {
+        if (await retired.IsRetiredFileAsync(area, id)) return RetiredSop();
         var doc = await db.Set<TFile>().FindAsync(id);
         var path = doc is null ? null : Resolve(doc);
         if (path is null) return Results.NotFound();
@@ -245,8 +252,8 @@ void MapFileApi<TFile>(string module, Func<string> uploadDir) where TFile : clas
     });
 }
 
-MapFileApi<OfficeDocument>("documents", DocumentService.GetUploadDirectory);
-MapFileApi<SopFile>("sops", SopFileService.GetUploadDirectory);
+MapFileApi<OfficeDocument>("documents", Library.Domain.LibraryArea.Docs, DocumentService.GetUploadDirectory);
+MapFileApi<SopFile>("sops", Library.Domain.LibraryArea.Sops, SopFileService.GetUploadDirectory);
 
 // Database export endpoint
 app.MapGet("/api/settings/export-db", () =>

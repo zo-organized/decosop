@@ -127,4 +127,10 @@ internal sealed class CountingStandings(ISopStandings inner) : ISopStandings
         Batches++;
         return inner.ForSourceFilesAsync(fileIds, ct);
     }
+
+    public Task<IReadOnlyList<RetiredSop>> RetiredAsync(CancellationToken ct = default)
+    {
+        Batches++;
+        return inner.RetiredAsync(ct);
+    }
 }

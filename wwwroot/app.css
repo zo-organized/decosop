@@ -2373,3 +2373,13 @@ html {
 .list-item-remove:focus-visible { visibility: visible; }
 
 a.mode-toggle-btn { text-align: center; text-decoration: none; }
+
+/* The selected section's one Upload action, at the right of the middle column's heading. */
+.section-panel .list-panel-head .section-upload { margin-left: auto; flex-shrink: 0; }
+
+/* "This SOP is retired": shown for old links and bookmarks to a retired SOP. */
+.retired-notice { max-width: 36rem; }
+.retired-notice .empty-state-title { font-weight: 600; }
+
+/* "No Binder section ... yet": its own line under the editor's bar, so Save and Cancel stay put. */
+.online-editor-bar .online-editor-note { flex-basis: 100%; order: 10; }

@@ -110,7 +110,7 @@ public sealed class LibraryQueryTests : IAsyncLifetime
             Hit(SearchDb.ModuleSop, _s.WaitingFile),
             Hit(SearchDb.ModuleSop, _s.Workbook),
         };
-        var search = await new SearchHitLinks(_s.B.Destinations, _s.B.Links).ForAsync(hits);
+        var search = await _s.B.HitLinks.ForAsync(hits);
 
         // A custom list holding the same five.
         var identity = _s.B.Identity();

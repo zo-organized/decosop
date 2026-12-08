@@ -29,6 +29,13 @@ public sealed class SectionContentsViewModel(
     public bool IsLoading => Section is not null && Contents?.Key != Section;
     public string Title => Section is { } key ? key.Path.IsRoot ? AreaName(key.Area) : key.Path.Name : "";
 
+    /// <summary>
+    /// The section's one Upload action: shown only where uploads are supported today (the section
+    /// has a synced folder), and it uploads into that folder. Null hides the button.
+    /// </summary>
+    public string? UploadHref
+        => !IsLoading && Contents is { CanUpload: true } c ? LibraryLinks.UploadHref(c.Key, c.UploadFolderId!.Value) : null;
+
     /// <summary>Loads the selected section's contents when the selection changed (or when <paramref name="reload"/> is set).</summary>
     public async Task LoadAsync(bool reload = false)
     {

@@ -4,6 +4,7 @@
 @inject UserPreferenceService Prefs
 @inject DataCacheService Cache
 @inject ContextMenuState MenuState
+@inject RetiredSopCheck Retired
 @implements IDisposable
 
 <PageTitle>Favorites - DecoLibrary</PageTitle>
@@ -109,7 +110,9 @@
             await Task.Run(async () =>
             {
                 sopFavCats = await Cache.GetSopFavoriteCategoriesAsync();
-                sopFavDocs = await Cache.GetSopFavoriteDocumentsAsync();
+                // Retired SOPs are hidden from lists; the favorite itself is kept (D12, D14).
+                var retired = await Retired.RetiredSopFileIdsAsync();
+                sopFavDocs = (await Cache.GetSopFavoriteDocumentsAsync()).Where(d => !retired.Contains(d.Id)).ToList();
                 docFavCats = await Cache.GetDocFavoriteCategoriesAsync();
                 docFavDocs = await Cache.GetDocFavoriteDocumentsAsync();
                 sopCatPrefs = await Cache.GetSopCategoryPrefsAsync();

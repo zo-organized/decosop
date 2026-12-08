@@ -25,6 +25,13 @@ public sealed record ReviewImportsTarget : ItemTarget
     public static ReviewImportsTarget Instance { get; } = new();
 }
 
+/// <summary>
+/// A retired SOP (spec §6.1): its page and its Word original are out of use. Browsing, search and
+/// lists leave it out; an old link or bookmark to it shows "This SOP is retired" and never the
+/// Word content or an Office link, even while the Word file is still on disk and in the catalog.
+/// </summary>
+public sealed record RetiredSopTarget(LibraryArea Area, ItemRef Item) : ItemTarget;
+
 public enum OfficeApp
 {
     Word,

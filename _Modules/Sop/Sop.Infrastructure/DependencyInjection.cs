@@ -20,6 +20,7 @@ using Sop.Application.Queries.GetOfficialVersions;
 using Sop.Application.Queries.GetReviewImports;
 using Sop.Application.Queries.GetSopsForPages;
 using Sop.Application.Queries.GetSopsForSources;
+using Sop.Application.Queries.GetRetiredSops;
 using Sop.Infrastructure.Persistence;
 
 namespace Sop.Infrastructure;
@@ -52,6 +53,7 @@ public static class DependencyInjection
         services.AddScoped<IQueryHandler<GetSopsForPagesQuery, IReadOnlyDictionary<int, SopInfo>>, GetSopsForPagesQueryHandler>();
         services.AddScoped<IQueryHandler<GetOfficialCopiesQuery, IReadOnlyDictionary<int, OfficialCopy>>, GetOfficialCopiesQueryHandler>();
         services.AddScoped<IQueryHandler<GetSopsForSourcesQuery, IReadOnlyDictionary<int, SopInfo>>, GetSopsForSourcesQueryHandler>();
+        services.AddScoped<IQueryHandler<GetRetiredSopsQuery, IReadOnlyList<SopInfo>>, GetRetiredSopsQueryHandler>();
         services.AddScoped<IQueryHandler<GetReviewImportsQuery, IReadOnlyList<SopInfo>>, GetReviewImportsQueryHandler>();
         services.AddScoped<IQueryHandler<GetOfficialVersionsQuery, IReadOnlyList<OfficialVersionInfo>>, GetOfficialVersionsQueryHandler>();
         services.AddScoped<IQueryHandler<GetOfficialVersionQuery, OfficialVersionContent?>, GetOfficialVersionQueryHandler>();

@@ -4,6 +4,7 @@ using DecoSOP.Data;
 using DecoSOP.Models;
 using DecoSOP.Services.Library;
 using Library.Application.Queries.GetItemDestinations;
+using Library.Application.Queries.GetRetiredItems;
 using Library.Domain;
 using Microsoft.EntityFrameworkCore;
 
@@ -27,7 +28,7 @@ public sealed record ListEntry(string EntityType, int EntityId, string Title, st
 /// <see cref="UserPreference"/>), To Review (every user has one), and any lists they add.
 /// A list can hold LOCAL files and folders and ONLINE pages side by side.
 /// </summary>
-public class UserListService
+public class UserListService : IDisposable
 {
     public const string FavoritesKey = "favorites";
     public const string ReviewKey = "review";
@@ -46,11 +47,18 @@ public class UserListService
     private readonly ContextMenuState _menuState;
     private readonly IQueryHandler<GetItemDestinationsQuery, IReadOnlyDictionary<ItemLocator, ItemTarget>> _destinations;
     private readonly LibraryLinks _links;
+    private readonly IQueryHandler<GetRetiredItemsQuery, IReadOnlyCollection<ItemLocator>> _retired;
+    private readonly SyncNotificationService _sync;
 
     public UserListService(IDbContextFactory<AppDbContext> dbFactory, IDbContextFactory<OnlineDbContext> onlineFactory,
         UserPreferenceService prefs, DataCacheService cache, ClientIdentityService identity, ContextMenuState menuState,
-        IQueryHandler<GetItemDestinationsQuery, IReadOnlyDictionary<ItemLocator, ItemTarget>> destinations, LibraryLinks links)
+        IQueryHandler<GetItemDestinationsQuery, IReadOnlyDictionary<ItemLocator, ItemTarget>> destinations, LibraryLinks links,
+        IQueryHandler<GetRetiredItemsQuery, IReadOnlyCollection<ItemLocator>> retired, SyncNotificationService sync)
     {
+        _retired = retired;
+        _sync = sync;
+        // Retiring (or accepting) an SOP changes what the lists show: refresh the counts and the open list.
+        _sync.OnReconciled += OnLibraryChanged;
         _destinations = destinations;
         _links = links;
         _dbFactory = dbFactory;
@@ -73,16 +81,26 @@ public class UserListService
         await using var db = await _dbFactory.CreateDbContextAsync();
         await EnsureReviewListAsync(db);
 
-        var favorites = await db.UserPreferences
-            .CountAsync(p => p.ClientId == Owner && p.IsFavorited && FavoriteTypes.Contains(p.EntityType));
+        // The counts match what the lists show: retired SOPs are hidden there (spec §6.1).
+        var hidden = await RetiredEntriesAsync();
+        var favorites = (await db.UserPreferences.AsNoTracking()
+                .Where(p => p.ClientId == Owner && p.IsFavorited && FavoriteTypes.Contains(p.EntityType))
+                .Select(p => new { p.EntityType, p.EntityId }).ToListAsync())
+            .Count(p => !hidden.Contains((p.EntityType, p.EntityId)));
         var lists = await db.UserLists.AsNoTracking()
             .Where(l => l.OwnerKey == Owner)
             .OrderByDescending(l => l.IsBuiltIn).ThenBy(l => l.SortOrder).ThenBy(l => l.Name)
-            .Select(l => new { l.Id, l.Name, l.IsBuiltIn, Count = l.Items.Count })
+            .Select(l => new { l.Id, l.Name, l.IsBuiltIn })
             .ToListAsync();
+        var listIds = lists.Select(l => l.Id).ToList();
+        var counts = (await db.UserListItems.AsNoTracking().Where(i => listIds.Contains(i.ListId))
+                .Select(i => new { i.ListId, i.EntityType, i.EntityId }).ToListAsync())
+            .Where(i => !hidden.Contains((i.EntityType, i.EntityId)))
+            .GroupBy(i => i.ListId).ToDictionary(g => g.Key, g => g.Count());
 
         return [new ListSummary(FavoritesKey, FavoritesName, favorites, true),
-                .. lists.Select(l => new ListSummary(l.IsBuiltIn ? ReviewKey : l.Id.ToString(), l.Name, l.Count, l.IsBuiltIn))];
+                .. lists.Select(l => new ListSummary(l.IsBuiltIn ? ReviewKey : l.Id.ToString(), l.Name,
+                    counts.GetValueOrDefault(l.Id), l.IsBuiltIn))];
     }
 
     /// <summary>The list's contents, newest first (favorites: folders first, then by title).</summary>
@@ -190,7 +208,22 @@ public class UserListService
 
     // ---- helpers ----
 
+    /// <summary>List entries that stand for a retired SOP: its Word file or its (gone) page.</summary>
+    private async Task<HashSet<(string, int)>> RetiredEntriesAsync()
+        => (await _retired.HandleAsync(new GetRetiredItemsQuery()))
+            .Where(i => i.Area == LibraryArea.Sops)
+            .Select(i => (i.Ref.Origin == ItemOrigin.SyncedFile ? ListEntity.SopFile : ListEntity.OnlinePage, i.Ref.Id))
+            .ToHashSet();
+
     private void RaiseChanged() => Changed?.Invoke();
+
+    private Task OnLibraryChanged(SyncScope scope)
+    {
+        if (scope is SyncScope.OnlineSop or SyncScope.Sop) RaiseChanged();
+        return Task.CompletedTask;
+    }
+
+    public void Dispose() => _sync.OnReconciled -= OnLibraryChanged;
 
     private void InvalidateFavorites(string entityType)
     {
@@ -299,11 +332,24 @@ public class UserListService
             }
         }
 
-        var destinations = await _destinations.HandleAsync(new GetItemDestinationsQuery(locators.Values.ToList()));
-        foreach (var (key, locator) in locators)
-            found[key] = found[key] with { Href = _links.Href(destinations[locator]) };
+        // A retired SOP's page is gone from the Binder, but the entry still names it: ask about
+        // every page entry, so a retired one is recognised rather than shown as missing.
+        foreach (var id in pageIds)
+            locators.TryAdd((ListEntity.OnlinePage, id), new(LibraryArea.Sops, new ItemRef(ItemOrigin.BinderPage, id)));
 
-        return refs.Select(r => found.TryGetValue(r, out var e)
+        var destinations = await _destinations.HandleAsync(new GetItemDestinationsQuery(locators.Values.ToList()));
+        var retired = new HashSet<(string, int)>();
+        foreach (var (key, locator) in locators)
+        {
+            var target = destinations[locator];
+            if (!LibraryItemRules.IsListed(target)) retired.Add(key);
+            else if (found.TryGetValue(key, out var entry)) found[key] = entry with { Href = _links.Href(target) };
+        }
+
+        // Retired SOPs are hidden from lists (spec §6.1). The entry itself is kept, not rewritten
+        // or deleted (D12, D14): an old link to it shows the retired notice.
+        return refs.Where(r => !retired.Contains(r))
+            .Select(r => found.TryGetValue(r, out var e)
                 ? e
                 : new ListEntry(r.Type, r.Id, "(no longer available)", null, "", ""))
             .ToList();

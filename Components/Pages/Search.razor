@@ -232,8 +232,10 @@
         await RefreshStatsAsync();   // so the build banner reflects now, not page-load time
         try
         {
+            // Retired SOPs are left out of search, even while the Word file is still indexed (spec §6.1).
+            var hidden = await HitLinks.HiddenAsync(_cts.Token);
             var found = await SearchIndex.SearchAsync(Query, Module, Ext,
-                skip: (RequestedPage - 1) * PageSize, take: PageSize, ct: _cts.Token);
+                skip: (RequestedPage - 1) * PageSize, take: PageSize, ct: _cts.Token, exclude: hidden);
 
             if (seq != _requestSeq) return;   // a newer query already answered
 
@@ -243,7 +245,7 @@
             if (found.Hits.Count == 0 && found.TotalCount > 0 && RequestedPage > lastPage)
             {
                 found = await SearchIndex.SearchAsync(Query, Module, Ext,
-                    skip: (lastPage - 1) * PageSize, take: PageSize, ct: _cts.Token);
+                    skip: (lastPage - 1) * PageSize, take: PageSize, ct: _cts.Token, exclude: hidden);
                 if (seq != _requestSeq) return;
             }
 

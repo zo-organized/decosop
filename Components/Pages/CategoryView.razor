@@ -9,6 +9,7 @@
 @inject NavigationManager Nav
 @inject ContextMenuState MenuState
 @inject IJSRuntime JS
+@inject RetiredSopCheck Retired
 @implements IDisposable
 
 @if (IsSop)
@@ -163,26 +164,27 @@ else
         return Task.CompletedTask;
     }
 
-    private static int CountDocs<TCat, TFile>(TCat cat)
+    // Retired SOPs' Word files are left out of browsing, even while still on disk (spec §6.1).
+    private static int CountDocs<TCat, TFile>(TCat cat, IReadOnlySet<int> hidden)
         where TCat : class, ICategoryNode<TCat, TFile>
         where TFile : IFileNode
     {
-        var count = cat.Documents.Count;
+        var count = cat.Documents.Count(d => !hidden.Contains(d.Id));
         foreach (var child in cat.Children)
-            count += CountDocs<TCat, TFile>(child);
+            count += CountDocs<TCat, TFile>(child, hidden);
         return count;
     }
 
-    private static (string Name, List<ChildVM> Children, List<DocVM> Docs) Map<TCat, TFile>(TCat cat)
+    private static (string Name, List<ChildVM> Children, List<DocVM> Docs) Map<TCat, TFile>(TCat cat, IReadOnlySet<int> hidden)
         where TCat : class, ICategoryNode<TCat, TFile>
         where TFile : IFileNode
     {
         static DocVM MapDoc(TFile d) => new(d.Id, d.Title, d.FileName, d.FileSize);
+        List<DocVM> Visible(IEnumerable<TFile> files)
+            => files.Where(d => !hidden.Contains(d.Id)).OrderBy(d => d.SortOrder).Select(MapDoc).ToList();
         var children = cat.Children.Select(ch => new ChildVM(
-            ch.Id, ch.Name, ch.Children.Count, CountDocs<TCat, TFile>(ch),
-            ch.Documents.OrderBy(d => d.SortOrder).Select(MapDoc).ToList())).ToList();
-        var docs = cat.Documents.OrderBy(d => d.SortOrder).Select(MapDoc).ToList();
-        return (cat.Name, children, docs);
+            ch.Id, ch.Name, ch.Children.Count, CountDocs<TCat, TFile>(ch, hidden), Visible(ch.Documents))).ToList();
+        return (cat.Name, children, Visible(cat.Documents));
     }
 
     private async Task LoadDataAsync()
@@ -196,7 +198,7 @@ else
                     var cat = await Cache.FindSopCategoryAsync(Id);
                     if (cat is not null)
                     {
-                        (catName, children, docs) = Map<SopCategory, SopFile>(cat);
+                        (catName, children, docs) = Map<SopCategory, SopFile>(cat, await Retired.RetiredSopFileIdsAsync());
                         breadcrumbs = await Cache.GetSopBreadcrumbsAsync(Id);
                     }
                     catPrefs = await Cache.GetSopCategoryPrefsAsync();
@@ -207,7 +209,7 @@ else
                     var cat = await Cache.FindDocCategoryAsync(Id);
                     if (cat is not null)
                     {
-                        (catName, children, docs) = Map<DocumentCategory, OfficeDocument>(cat);
+                        (catName, children, docs) = Map<DocumentCategory, OfficeDocument>(cat, new HashSet<int>());
                         breadcrumbs = await Cache.GetDocBreadcrumbsAsync(Id);
                     }
                     catPrefs = await Cache.GetDocCategoryPrefsAsync();

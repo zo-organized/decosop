@@ -10,6 +10,7 @@
 @inject ContextMenuState MenuState
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject RetiredSopCheck Retired
 @implements IDisposable
 
 @if (IsSop)
@@ -181,22 +182,23 @@
         await LoadDataAsync();
     }
 
-    private static int CountDocs<TCat, TFile>(TCat cat)
+    // Retired SOPs' Word files are left out of browsing, even while still on disk (spec §6.1).
+    private static int CountDocs<TCat, TFile>(TCat cat, IReadOnlySet<int> hidden)
         where TCat : class, ICategoryNode<TCat, TFile>
         where TFile : IFileNode
     {
-        var count = cat.Documents.Count;
+        var count = cat.Documents.Count(d => !hidden.Contains(d.Id));
         foreach (var child in cat.Children)
-            count += CountDocs<TCat, TFile>(child);
+            count += CountDocs<TCat, TFile>(child, hidden);
         return count;
     }
 
-    private static List<CardVM> MapCards<TCat, TFile>(IEnumerable<TCat> roots)
+    private static List<CardVM> MapCards<TCat, TFile>(IEnumerable<TCat> roots, IReadOnlySet<int> hidden)
         where TCat : class, ICategoryNode<TCat, TFile>
         where TFile : IFileNode
         => roots.Select(cat => new CardVM(
-            cat.Id, cat.Name, cat.Children.Count, CountDocs<TCat, TFile>(cat),
-            cat.Documents.OrderBy(d => d.SortOrder)
+            cat.Id, cat.Name, cat.Children.Count, CountDocs<TCat, TFile>(cat, hidden),
+            cat.Documents.Where(d => !hidden.Contains(d.Id)).OrderBy(d => d.SortOrder)
                 .Select(d => new DocVM(d.Id, d.Title, d.FileName, d.FileSize)).ToList())).ToList();
 
     private async Task LoadDataAsync()
@@ -207,16 +209,18 @@
             {
                 if (IsSop)
                 {
-                    cards = MapCards<SopCategory, SopFile>(await Cache.GetSopTreeAsync());
+                    var retired = await Retired.RetiredSopFileIdsAsync();
+                    cards = MapCards<SopCategory, SopFile>(await Cache.GetSopTreeAsync(), retired);
                     favoriteCategories = (await Cache.GetSopFavoriteCategoriesAsync()).Select(c => (c.Id, c.Name)).ToList();
                     favoriteDocs = (await Cache.GetSopFavoriteDocumentsAsync())
+                        .Where(d => !retired.Contains(d.Id))
                         .Select(d => new FavDocVM(d.Id, d.Title, d.FileName, d.FileSize, d.Category.Name)).ToList();
                     catPrefs = await Cache.GetSopCategoryPrefsAsync();
                     docPrefs = await Cache.GetSopFilePrefsAsync();
                 }
                 else
                 {
-                    cards = MapCards<DocumentCategory, OfficeDocument>(await Cache.GetDocTreeAsync());
+                    cards = MapCards<DocumentCategory, OfficeDocument>(await Cache.GetDocTreeAsync(), new HashSet<int>());
                     favoriteCategories = (await Cache.GetDocFavoriteCategoriesAsync()).Select(c => (c.Id, c.Name)).ToList();
                     favoriteDocs = (await Cache.GetDocFavoriteDocumentsAsync())
                         .Select(d => new FavDocVM(d.Id, d.Title, d.FileName, d.FileSize, d.Category.Name)).ToList();

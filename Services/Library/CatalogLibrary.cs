@@ -18,19 +18,21 @@ public sealed class CatalogLibrary(IDbContextFactory<AppDbContext> dbFactory) : 
         return paths.Select(p => new SectionFolder(p.Value, p.Key)).ToList();
     }
 
-    public async Task<IReadOnlyList<CatalogFile>> GetFilesAsync(LibraryArea area, SectionPath within, CancellationToken ct = default)
+    public async Task<CatalogSection> GetFilesAsync(LibraryArea area, SectionPath within, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var paths = FolderPaths.Build(await FolderRowsAsync(db, area, ct));
+        int? ownFolder = within.IsRoot ? null : paths.Where(p => p.Value == within).Select(p => (int?)p.Key).Min();
         var ids = FolderPaths.Within(paths, within).ToList();
-        if (ids.Count == 0) return [];
+        if (ids.Count == 0) return new CatalogSection(ownFolder, []);
 
         var rows = area == LibraryArea.Docs
             ? await db.OfficeDocuments.AsNoTracking().Where(f => ids.Contains(f.CategoryId))
                 .Select(f => new { f.Id, f.Title, f.FileName, f.StoredFileName, f.CategoryId }).ToListAsync(ct)
             : await db.SopFiles.AsNoTracking().Where(f => ids.Contains(f.CategoryId))
                 .Select(f => new { f.Id, f.Title, f.FileName, f.StoredFileName, f.CategoryId }).ToListAsync(ct);
-        return rows.Select(f => new CatalogFile(f.Id, f.Title, f.FileName, f.StoredFileName, paths[f.CategoryId])).ToList();
+        return new CatalogSection(ownFolder,
+            rows.Select(f => new CatalogFile(f.Id, f.Title, f.FileName, f.StoredFileName, paths[f.CategoryId])).ToList());
     }
 
     private static Task<List<FolderPaths.Row>> FolderRowsAsync(AppDbContext db, LibraryArea area, CancellationToken ct)

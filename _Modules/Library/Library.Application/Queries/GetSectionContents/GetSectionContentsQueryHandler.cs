@@ -14,7 +14,7 @@ public sealed class GetSectionContentsQueryHandler(ILibraryCatalog catalog, IBin
     public async Task<SectionContents> HandleAsync(GetSectionContentsQuery query, CancellationToken ct = default)
     {
         var key = query.Section;
-        var files = await catalog.GetFilesAsync(key.Area, key.Path, ct);
+        var (uploadFolderId, files) = await catalog.GetFilesAsync(key.Area, key.Path, ct);
         var pages = await binder.GetPagesAsync(key.Area, key.Path, ct);
 
         // Only the SOP area has SOP records (D11).
@@ -34,7 +34,7 @@ public sealed class GetSectionContentsQueryHandler(ILibraryCatalog catalog, IBin
                 sop?.Standing ?? SopStanding.None, sop?.PageId);
         });
 
-        return SectionContents.Compose(key, binderPages, syncedFiles);
+        return SectionContents.Compose(key, binderPages, syncedFiles, uploadFolderId);
     }
 
     private static IReadOnlyDictionary<int, T> Empty<T>() => new Dictionary<int, T>();

@@ -9,6 +9,7 @@
 @inject OnlineBinderService Online
 @inject LibraryPageWriter Writer
 @inject OfficialCopyLookup Sops
+@inject RetiredSopCheck Retired
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @implements IAsyncDisposable
@@ -17,6 +18,13 @@
 
 <NavigationLock OnBeforeInternalNavigation="ConfirmLeave" />
 
+@if (retired)
+{
+    @* An old link to a retired SOP's editor (spec §6.1): nothing to edit. *@
+    <RetiredSopNotice />
+}
+else
+{
 <div class="home-container online-editor">
     @* One row: heading | Title | Save in | buttons — so the page itself gets the screen. *@
     <div class="online-editor-bar">
@@ -42,6 +50,10 @@
                     }
                 </select>
             </label>
+            @if (missingSectionNote is not null && location == string.Empty)
+            {
+                <span class="online-editor-note text-muted small" role="note">@missingSectionNote</span>
+            }
         }
         <div class="sop-actions">
             <button class="btn btn-sm btn-success" @onclick="Save" disabled="@(saving || !ready)">
@@ -104,6 +116,7 @@
         <div id="@HostId" class="online-editor-host"></div>
     }
 </div>
+}
 
 @code {
     [Parameter] public int? Id { get; set; }
@@ -121,6 +134,8 @@
     private int version;
     private bool loaded, ready, saving, notFound, leaving, blockedForReview;
     private string? blocked;   // why this page can't be edited here (SOP rules), or null
+    private bool retired;   // an old link to a retired SOP's editor
+    private string? missingSectionNote;   // the selected Library section has no Binder section yet
     private bool editorStarted;
     private string? error;
     private OnlinePage? conflict;
@@ -138,11 +153,24 @@
 
         if (IsNew)
         {
-            // Pre-select where the user came from, if that folder still exists.
+            // Pre-select where the user came from, if that folder still exists: an explicit Binder
+            // section, else the Library section selected when New page was clicked (by full path).
             if (SectionParam is int sid && tree.FindSection(sid) is not null) location = sid.ToString();
+            else if (LibraryLocation.SectionOf(Nav.Uri) is { } selected)
+            {
+                var area = Module == OnlineModule.Doc ? LibraryArea.Docs : LibraryArea.Sops;
+                var found = NewPageLocation.For(selected, area, tree.LocationNames());
+                if (found is int id) location = id.ToString();
+                missingSectionNote = NewPageLocation.MissingNote(selected, area, found);
+            }
         }
         else
         {
+            if (Module == OnlineModule.Sop && await Retired.IsRetiredPageAsync(LibraryArea.Sops, Id!.Value))
+            {
+                retired = true;
+                return;
+            }
             var page = await Online.GetPageAsync(Id!.Value);
             if (page is null || page.Module != Module)
             {

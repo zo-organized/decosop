@@ -8,6 +8,7 @@
 @inject OnlineBinderService Online
 @inject LibraryPageWriter Writer
 @inject OfficialCopyLookup Sops
+@inject RetiredSopCheck Retired
 @inject NavigationManager Nav
 @inject ContextMenuState MenuState
 @inject IJSRuntime JS
@@ -22,6 +23,10 @@
         <div class="skeleton-line" style="width:90%;"></div>
         <div class="skeleton-line" style="width:75%;"></div>
     </div>
+}
+else if (retired)
+{
+    <RetiredSopNotice />
 }
 else if (current is null)
 {
@@ -126,6 +131,7 @@ else
     [SupplyParameterFromQuery(Name = "review")] public bool FromReview { get; set; }
 
     private OnlinePage? current;
+    private bool retired;
     private Sop.Application.Queries.SopInfo? sop;
 
     /// <summary>SOP rules apply: the page has an SOP record, or sits in the SOP area.</summary>
@@ -169,7 +175,9 @@ else
 
     private async Task LoadAsync()
     {
-        current = await Online.GetPageAsync(Id);
+        // A retired SOP's page is gone from the Binder; an old link to it says so (spec §6.1).
+        retired = Module == OnlineModule.Sop && await Retired.IsRetiredPageAsync(LibraryArea.Sops, Id);
+        current = retired ? null : await Online.GetPageAsync(Id);
         sop = current is null ? null : await Sops.SopForPageAsync(current.Id);
         crumbs = [];
         if (current?.SectionId is int sid)
