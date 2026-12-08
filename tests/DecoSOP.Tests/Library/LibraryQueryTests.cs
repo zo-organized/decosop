@@ -50,23 +50,29 @@ public sealed class LibraryQueryTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task TheButtonsLinkWhereSpec72Says()
+    public async Task SelectingOpensToRead_AndTheEditActionsLinkWhereSpec72Says()
     {
         var items = (await _s.ContentsAsync(LibraryScene.Surgery)).Items.ToDictionary(i => i.Title);
         var links = _s.B.Links;
-        string Primary(string title) => links.Href(items[title].PrimaryAction!.Target);
+        string Edit(string title) => links.Href(Assert.Single(items[title].EditActions).Target);
 
-        Assert.Equal($"/online/sops/page/{_s.AcceptedPage}/edit", Primary("Sterilization"));
+        // An Official SOP opens as its HTML page; Edit page opens the Binder editor.
         Assert.Equal($"/online/sops/page/{_s.AcceptedPage}", links.Href(items["Sterilization"].Destination));
-        Assert.StartsWith("ms-word:ofe|u|file:///", Primary("Hand hygiene"));
-        Assert.EndsWith("Surgery/Hand%20hygiene.docx", Primary("Hand hygiene"));
+        Assert.Equal($"/online/sops/page/{_s.AcceptedPage}/edit", Edit("Sterilization"));
+        // An SOP waiting for review opens its Word original's preview; Edit in Word opens Word.
         Assert.Equal($"/sops/{_s.WaitingFile}", links.Href(items["Hand hygiene"].Destination));
-        Assert.StartsWith("ms-excel:ofe|u|file:///", Primary("Consent log"));
+        Assert.StartsWith("ms-word:ofe|u|file:///", Edit("Hand hygiene"));
+        Assert.EndsWith("Surgery/Hand%20hygiene.docx", Edit("Hand hygiene"));
+        // A workbook opens its preview; Edit in Excel opens Excel.
         Assert.Equal($"/sops/{_s.Workbook}", links.Href(items["Consent log"].Destination));
+        Assert.StartsWith("ms-excel:ofe|u|file:///", Edit("Consent log"));
 
+        // A PDF opens its preview and has no edit action.
         var pdf = Assert.Single((await _s.ContentsAsync(LibraryScene.FrontDeskForms)).Items);
-        Assert.Equal(("View file", $"/sops/{_s.FrontDeskPdf}"),
-            (SectionContentsViewModel.ActionLabel(pdf.PrimaryAction!.Kind), links.Href(pdf.PrimaryAction.Target)));
+        Assert.Equal($"/sops/{_s.FrontDeskPdf}", links.Href(pdf.Destination));
+        Assert.Empty(pdf.EditActions);
+
+        Assert.All(items.Values, i => Assert.True(LibraryItemRules.IsReadOnly(i.Destination)));
     }
 
     [Fact]

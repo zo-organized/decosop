@@ -34,4 +34,18 @@ public sealed class CatalogLibrary(IDbContextFactory<AppDbContext> dbFactory) : 
         return new CatalogSection(ownFolder,
             rows.Select(f => new CatalogFile(f.Id, f.Title, f.FileName, f.StoredFileName, paths[f.CategoryId])).ToList());
     }
+
+    public async Task<CatalogFile?> GetFileAsync(LibraryArea area, int fileId, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var row = area == LibraryArea.Docs
+            ? await db.OfficeDocuments.AsNoTracking().Where(f => f.Id == fileId)
+                .Select(f => new { f.Id, f.Title, f.FileName, f.StoredFileName, f.CategoryId }).SingleOrDefaultAsync(ct)
+            : await db.SopFiles.AsNoTracking().Where(f => f.Id == fileId)
+                .Select(f => new { f.Id, f.Title, f.FileName, f.StoredFileName, f.CategoryId }).SingleOrDefaultAsync(ct);
+        if (row is null) return null;
+        var paths = FolderPaths.Build(await FolderPaths.RowsAsync(db, area, ct));
+        return new CatalogFile(row.Id, row.Title, row.FileName, row.StoredFileName,
+            paths.TryGetValue(row.CategoryId, out var section) ? section : SectionPath.Root);
+    }
 }

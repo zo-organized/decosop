@@ -698,6 +698,31 @@ h1:focus {
     font-size: 0.9rem;
 }
 
+/* Read first: when there is no preview the pane says why, and opening the file's app is the main choice. */
+.preview-unavailable {
+    margin-top: 1rem;
+    padding: 1.25rem 1.5rem;
+    border: 1px solid #dee2e6;
+    border-left: 4px solid var(--accent);
+    border-radius: 8px;
+    background: #f8f9fa;
+    max-width: 46rem;
+}
+
+.preview-unavailable-title {
+    font-weight: 600;
+    margin-bottom: 0.35rem;
+}
+
+.preview-unavailable-text {
+    color: #555;
+    margin-bottom: 0.9rem;
+}
+
+.preview-unavailable-text:last-child {
+    margin-bottom: 0;
+}
+
 /* ============================================
    Context Menu
    ============================================ */

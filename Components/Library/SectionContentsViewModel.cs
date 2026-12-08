@@ -4,19 +4,19 @@ using Library.Domain;
 
 namespace DecoSOP.Components.Library;
 
-/// <summary>A button on a row: its label and link, and whether it opens a desktop app.</summary>
-public sealed record ItemActionRow(string Label, string Href, bool OpensApp);
-
-/// <summary>One row of the middle column.</summary>
+/// <summary>
+/// One row of the middle column. Its only link opens the item to read in the third column; a row
+/// has no edit, desktop-app or download button (those are in the reading pane).
+/// </summary>
 public sealed record SectionItemRow(
-    ItemRef Ref, string Title, LibraryItemType Type, string TypeLabel, string Href, ItemActionRow? Primary);
+    ItemRef Ref, string Title, LibraryItemType Type, string TypeLabel, string Href);
 
 /// <summary>A section's own items; subsections are groups that can be collapsed.</summary>
 public sealed record SectionGroupRow(SectionPath Path, string Label, bool IsSelected, bool Collapsed, IReadOnlyList<SectionItemRow> Items);
 
 /// <summary>
 /// The middle column for a selected section: its Binder pages and synced files, grouped by
-/// subsection, each with the link and button the Library's rules give it. Links carry the
+/// subsection, each with the link the Library's rules give it (always a place to read). Links carry the
 /// selected section, so it stays selected while an item is open and after Back.
 /// </summary>
 public sealed class SectionContentsViewModel(
@@ -63,18 +63,7 @@ public sealed class SectionContentsViewModel(
         => LibraryLocation.PathOf(row.Href).Equals(LibraryLocation.PathOf(currentUri), StringComparison.OrdinalIgnoreCase);
 
     private SectionItemRow Row(LibraryItem item)
-        => new(item.Ref, item.Title, item.Type, TypeLabel(item.Type), links.Href(item.Destination, Section),
-            item.PrimaryAction is { } a ? new ItemActionRow(ActionLabel(a.Kind), links.Href(a.Target, Section), LibraryLinks.OpensApp(a.Target)) : null);
-
-    public static string ActionLabel(ItemActionKind kind) => kind switch
-    {
-        ItemActionKind.EditPage => "Edit page",
-        ItemActionKind.OpenOriginal => "Open original",
-        ItemActionKind.OpenInWord => "Open in Word",
-        ItemActionKind.OpenInExcel => "Open in Excel",
-        ItemActionKind.OpenInPowerPoint => "Open in PowerPoint",
-        _ => "View file",
-    };
+        => new(item.Ref, item.Title, item.Type, TypeLabel(item.Type), links.Href(item.Destination, Section));
 
     public static string TypeLabel(LibraryItemType type) => type switch
     {

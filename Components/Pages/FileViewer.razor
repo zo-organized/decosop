@@ -12,6 +12,7 @@
 @inject DecoSOP.Services.Library.OfficialCopyLookup Sops
 @inject RetiredSopCheck Retired
 @inject FolderSections Folders
+@inject FileReadingViewModel Pane
 @implements IDisposable
 
 @if (IsSop)
@@ -55,16 +56,20 @@ else
             </button>
             <div class="sop-actions">
                 <ListMenuButton EntityType="@(IsSop ? ListEntity.SopFile : ListEntity.OfficeDocument)" EntityId="document.Id" />
-                @if (openUri is not null)
+                @* Editing is always an explicit choice here, never what opening the item does (spec §7.2). *@
+                @foreach (var action in Pane.EditActions)
                 {
-                    <a class="btn btn-sm btn-success" href="@openUri">Open in @openApp</a>
+                    <a class="btn btn-sm btn-success reading-edit" href="@action.Href">@action.Label</a>
                 }
-                @if (canPreview)
+                @if (Pane.PreviewSrc is not null)
                 {
                     <button class="btn btn-sm btn-outline-secondary" @onclick="PrintDocument">Print</button>
                 }
                 <button class="btn btn-sm btn-outline-primary" @onclick="ToggleReplacePanel">Replace file</button>
-                <a class="btn btn-sm btn-primary" href="/api/@Prefix/@document.Id/download" target="_blank">Download</a>
+                @if (Pane.Notice is not { OffersDownload: false })
+                {
+                    <a class="btn btn-sm btn-outline-primary" href="/api/@Prefix/@document.Id/download" target="_blank">Download</a>
+                }
             </div>
         </div>
 
@@ -86,35 +91,46 @@ else
             </div>
         }
 
-        @* --- Inline previews by file type --- *@
-        @if (isImage)
+        @* --- The preview, or why there is none. Nothing here launches an app or downloads. --- *@
+        @if (Pane.IsPreparing)
         {
             <div class="doc-preview">
-                <img src="/api/@Prefix/@document.Id/preview" alt="@document.Title" class="doc-preview-image" />
+                <div class="converting-indicator" role="status">
+                    <div class="spinner-border spinner-border-sm text-primary"></div>
+                    <span>Making the preview (the first view may take a moment)…</span>
+                </div>
             </div>
         }
-        else if (isPdf)
+        else if (Pane.PreviewSrc is { } src)
         {
             <div class="doc-preview">
-                <iframe src="@($"/api/{Prefix}/{document.Id}/preview{PdfViewerFragment}")" class="doc-preview-frame"></iframe>
-            </div>
-        }
-        else if (isConvertible)
-        {
-            @* Office documents: converted to PDF by LibreOffice for full-fidelity viewing *@
-            <div class="doc-preview">
-                @if (converting)
+                @if (Pane.ShowsImage)
                 {
-                    <div class="converting-indicator">
-                        <div class="spinner-border spinner-border-sm text-primary" role="status"></div>
-                        <span>Generating preview (first view may take a moment)...</span>
-                    </div>
+                    <img src="@src" alt="@document.Title" class="doc-preview-image" />
                 }
-                <iframe id="pdf-preview-frame" src="about:blank" class="doc-preview-frame @(converting ? "d-none" : "")"></iframe>
+                else
+                {
+                    <iframe src="@(src + PdfViewerFragment)" class="doc-preview-frame" title="@($"Preview of {document.Title}")"></iframe>
+                }
             </div>
         }
         else
         {
+            @if (Pane.Notice is { } notice)
+            {
+                <div class="preview-unavailable" role="note" data-problem="@notice.Problem">
+                    <p class="preview-unavailable-title">@notice.Title</p>
+                    <p class="preview-unavailable-text">@notice.Text</p>
+                    @if (notice.MainChoice is { } main)
+                    {
+                        <a class="btn btn-primary" href="@main.Href">@main.Label</a>
+                    }
+                    else if (notice.OffersDownload)
+                    {
+                        <a class="btn btn-primary" href="/api/@Prefix/@document.Id/download" target="_blank">Download @document.FileName</a>
+                    }
+                </div>
+            }
             <div class="doc-meta">
                 <div class="doc-meta-row">
                     <span class="doc-meta-label">File</span>
@@ -140,11 +156,6 @@ else
                     <span class="doc-meta-label">Uploaded</span>
                     <span>@document.CreatedAt.ToLocalTime().ToString("MMMM d, yyyy h:mm tt")</span>
                 </div>
-            </div>
-            <div class="download-section">
-                <a class="download-btn" href="/api/@Prefix/@document.Id/download" target="_blank">
-                    Download @document.FileName
-                </a>
             </div>
         }
     </div>
@@ -175,21 +186,14 @@ else
     private bool retired;
     private string categoryPath = string.Empty;
     private bool isFavorited;
-    private bool converting;
-    private bool pdfLoaded;
 
     private string fileExt => Path.GetExtension(document?.FileName ?? "").ToLowerInvariant();
-    private bool isPdf => document?.ContentType == "application/pdf";
-    private bool isImage => document?.ContentType?.StartsWith("image/") == true;
-    private bool isConvertible => PdfConversionService.CanConvert(document?.FileName ?? "");
-    private bool canPreview => isPdf || isImage || isConvertible;
+    private LibraryArea Area => IsSop ? LibraryArea.Sops : LibraryArea.Docs;
 
     private bool showReplacePanel;
     private bool isReplacing;
     private string replaceError = string.Empty;
     private IBrowserFile? replaceFile;
-    private string? openUri;
-    private string? openApp;
 
     // Favorites can also change from the Lists button or the list column: keep the star in step.
     protected override void OnInitialized() => Cache.FavoritesChanged += OnFavoritesChanged;
@@ -218,15 +222,10 @@ else
         if (retired || officialCopy is not null)
         {
             document = null;
-            openUri = null;
-            openApp = null;
             return;
         }
         document = await LoadDocumentAsync();
-        pdfLoaded = false;
-        converting = false;
-        openUri = null;
-        openApp = null;
+        if (document is not null) await Pane.LoadAsync(Area, Id);
         if (document is not null)
         {
             categoryPath = IsSop
@@ -234,26 +233,15 @@ else
                 : await Cache.RunExclusiveAsync(() => DocService.GetCategoryPathAsync(document.CategoryId));
             var prefs = await (IsSop ? Cache.GetSopFilePrefsAsync() : Cache.GetDocDocPrefsAsync());
             isFavorited = prefs.TryGetValue(Id, out var p) && p.IsFavorited;
-            openApp = OfficeProtocol.For(document.FileName)?.App;
-            openUri = OfficeProtocol.OpenForEditUri(document.FileName, document.StoredFileName,
-                IsSop ? SopFileService.OpenBase : DocumentService.OpenBase,
-                IsSop ? SopFileService.GetFilePath((SopFile)document) : DocService.GetFilePath((OfficeDocument)document));
         }
     }
 
+    // An Office file's preview is made after the pane (and its "Making the preview" note) is on screen.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (document is not null && isConvertible && !pdfLoaded)
+        if (document is not null && Pane.IsPreparing)
         {
-            pdfLoaded = true;
-            converting = true;
-            StateHasChanged();
-
-            // The server converts on first access and caches for subsequent views
-            var pdfUrl = $"/api/{Prefix}/{document.Id}/preview-pdf";
-            await JS.InvokeVoidAsync("documentInterop.loadPdfPreview", "pdf-preview-frame", pdfUrl);
-
-            converting = false;
+            await Pane.PrepareAsync();
             StateHasChanged();
         }
     }
@@ -276,18 +264,12 @@ else
 
     private async Task PrintDocument()
     {
-        if (document is null) return;
+        if (document is null || Pane.PreviewSrc is not { } src) return;
 
-        if (isConvertible)
-        {
-            // Open the converted PDF in a new tab and print it directly
-            await JS.InvokeVoidAsync("documentInterop.printPdf", $"/api/{Prefix}/{document.Id}/preview-pdf");
-        }
-        else if (isPdf || isImage)
-        {
-            var previewUrl = $"/api/{Prefix}/{document.Id}/preview";
-            await JS.InvokeVoidAsync("documentInterop.printFile", previewUrl, document.ContentType, document.Title);
-        }
+        if (Pane.Preview?.Kind == PreviewKind.ConvertedPdf)
+            await JS.InvokeVoidAsync("documentInterop.printPdf", src);      // the converted PDF, printed from a new tab
+        else
+            await JS.InvokeVoidAsync("documentInterop.printFile", src, document.ContentType, document.Title);
     }
 
     private void ToggleReplacePanel()
@@ -324,7 +306,7 @@ else
             document = await LoadDocumentAsync();
             showReplacePanel = false;
             replaceFile = null;
-            pdfLoaded = false; // re-trigger preview regeneration from the updated file
+            await Pane.LoadAsync(Area, Id);   // the preview is made again from the new file
         }
         catch (Exception ex)
         {

@@ -78,7 +78,7 @@ else
                 <ListMenuButton EntityType="@ListEntity.OnlinePage" EntityId="current.Id" />
                 @if (CanEdit)
                 {
-                    <a class="btn btn-sm btn-primary" href="@Base/page/@current.Id/edit@(FromReview ? "?review=true" : "")">Edit</a>
+                    <a class="btn btn-sm btn-primary" href="@Base/page/@current.Id/edit@(FromReview ? "?review=true" : "")">Edit page</a>
                 }
                 <button class="btn btn-sm btn-outline-secondary" @onclick="Print">Print</button>
                 <button class="btn btn-sm btn-outline-secondary" @onclick="ToggleHistory">History</button>
