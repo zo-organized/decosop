@@ -2375,7 +2375,14 @@ html {
 a.mode-toggle-btn { text-align: center; text-decoration: none; }
 
 /* The selected section's one Upload action, at the right of the middle column's heading. */
-.section-panel .list-panel-head .section-upload { margin-left: auto; flex-shrink: 0; }
+.section-panel .list-panel-head .section-head-actions { margin-left: auto; flex-shrink: 0; display: flex; gap: 0.25rem; }
+
+/* "New subfolder": the name box under the heading, and the answer (an error is announced). */
+.new-subfolder-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; padding: 0.45rem 0.75rem; border-bottom: 1px solid #dde3ec; }
+.new-subfolder-form .new-subfolder-label { flex-basis: 100%; font-size: 0.8rem; color: #37474f; margin: 0; }
+.new-subfolder-form input { flex: 1; min-width: 8rem; }
+.new-subfolder-message { padding: 0.4rem 0.75rem; font-size: 0.82rem; color: #1b5e20; background: #edf7ee; border-bottom: 1px solid #dde3ec; }
+.new-subfolder-message.is-error { color: #8a1c1c; background: #fdecea; }
 
 /* "This SOP is retired": shown for old links and bookmarks to a retired SOP. */
 .retired-notice { max-width: 36rem; }

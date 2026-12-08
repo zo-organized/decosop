@@ -1,5 +1,6 @@
 @using DecoSOP.Services
 @inject SectionContentsViewModel Vm
+@inject NewSubfolderViewModel NewSub
 @inject LibrarySelection Selection
 @inject SyncNotificationService Sync
 @inject NavigationManager Nav
@@ -13,9 +14,31 @@
         <h2 class="list-panel-title"><FolderIcon />@Vm.Title</h2>
         @if (Vm.UploadHref is { } upload)
         {
-            <a href="@upload" class="item-action section-upload" aria-label="@($"Upload a file to {Vm.Title}")">Upload</a>
+            <span class="section-head-actions">
+                <a href="@upload" class="item-action section-upload" aria-label="@($"Upload a file to {Vm.Title}")">Upload</a>
+                @if (NewSub.IsShown)
+                {
+                    <button type="button" class="item-action section-new-subfolder" aria-expanded="@(NewSub.IsNaming ? "true" : "false")"
+                            aria-label="@($"New subfolder in {Vm.Title}")" @onclick="NewSub.Start">New subfolder</button>
+                }
+            </span>
         }
     </div>
+
+    @if (NewSub.IsNaming)
+    {
+        <form class="new-subfolder-form" @onsubmit="CreateSubfolder">
+            <label for="new-subfolder-name" class="new-subfolder-label">New folder in @NewSub.ParentName</label>
+            <input id="new-subfolder-name" class="form-control form-control-sm" maxlength="200" autocomplete="off"
+                   @bind="NewSub.Name" @bind:event="oninput" @ref="nameInput" />
+            <button type="submit" class="item-action" disabled="@NewSub.IsBusy">Create</button>
+            <button type="button" class="item-action" @onclick="NewSub.Cancel">Cancel</button>
+        </form>
+    }
+    @if (NewSub.Message is { } message)
+    {
+        <div class="new-subfolder-message @(NewSub.IsError ? "is-error" : "")" role="@(NewSub.IsError ? "alert" : "status")">@message</div>
+    }
 
     @if (Vm.IsLoading)
     {
@@ -70,6 +93,17 @@
 </aside>
 
 @code {
+    private ElementReference nameInput;
+    private bool focusName;
+
+    private async Task CreateSubfolder() => await NewSub.CreateAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (NewSub.IsNaming && !focusName) { focusName = true; await nameInput.FocusAsync(); }
+        else if (!NewSub.IsNaming) focusName = false;
+    }
+
     protected override async Task OnInitializedAsync()
     {
         Selection.Changed += OnSelectionChanged;

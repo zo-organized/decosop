@@ -14,14 +14,14 @@ public sealed class CatalogLibrary(IDbContextFactory<AppDbContext> dbFactory) : 
     public async Task<IReadOnlyList<SectionFolder>> GetFoldersAsync(LibraryArea area, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var paths = FolderPaths.Build(await FolderRowsAsync(db, area, ct));
+        var paths = FolderPaths.Build(await FolderPaths.RowsAsync(db, area, ct));
         return paths.Select(p => new SectionFolder(p.Value, p.Key)).ToList();
     }
 
     public async Task<CatalogSection> GetFilesAsync(LibraryArea area, SectionPath within, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var paths = FolderPaths.Build(await FolderRowsAsync(db, area, ct));
+        var paths = FolderPaths.Build(await FolderPaths.RowsAsync(db, area, ct));
         int? ownFolder = within.IsRoot ? null : paths.Where(p => p.Value == within).Select(p => (int?)p.Key).Min();
         var ids = FolderPaths.Within(paths, within).ToList();
         if (ids.Count == 0) return new CatalogSection(ownFolder, []);
@@ -34,9 +34,4 @@ public sealed class CatalogLibrary(IDbContextFactory<AppDbContext> dbFactory) : 
         return new CatalogSection(ownFolder,
             rows.Select(f => new CatalogFile(f.Id, f.Title, f.FileName, f.StoredFileName, paths[f.CategoryId])).ToList());
     }
-
-    private static Task<List<FolderPaths.Row>> FolderRowsAsync(AppDbContext db, LibraryArea area, CancellationToken ct)
-        => area == LibraryArea.Docs
-            ? db.DocumentCategories.AsNoTracking().Select(c => new FolderPaths.Row(c.Id, c.ParentId, c.Name)).ToListAsync(ct)
-            : db.SopCategories.AsNoTracking().Select(c => new FolderPaths.Row(c.Id, c.ParentId, c.Name)).ToListAsync(ct);
 }

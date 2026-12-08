@@ -55,3 +55,19 @@ public interface ISopStandings
 
 /// <summary>A retired SOP record. Its page is gone from the Binder; its Word file may still be on disk.</summary>
 public sealed record RetiredSop(int PageId, int? SourceFileId);
+
+/// <summary>A section's own synced folder and the names already used inside it (catalog and disk).</summary>
+public sealed record SubfolderParent(int FolderId, IReadOnlyList<string> ChildNames);
+
+/// <summary>
+/// Creating synced folders, implemented by the host over today's folder-creation service (the
+/// folder is made on disk first, then recorded in the catalog).
+/// </summary>
+public interface ILibraryFolders
+{
+    /// <summary>The section's own synced folder, or null when the section has none (Binder only, or the top level).</summary>
+    Task<SubfolderParent?> ParentAsync(SectionKey section, CancellationToken ct = default);
+
+    /// <summary>Creates the folder <paramref name="name"/> inside <paramref name="parentFolderId"/>.</summary>
+    Task CreateAsync(LibraryArea area, int parentFolderId, string name, CancellationToken ct = default);
+}
