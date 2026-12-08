@@ -31,10 +31,12 @@ public sealed class BinderLibrarySections(IDbContextFactory<OnlineDbContext> dbF
         var pages = await db.Pages.AsNoTracking()
             .Where(p => p.Module == module && p.DeletedAt == null
                         && ((p.SectionId != null && ids.Contains(p.SectionId.Value)) || (includeTopLevel && p.SectionId == null)))
-            .Select(p => new { p.Id, p.Title, p.SectionId })
+            // Only a short body can be empty (PageBody.ScanLimit), so long bodies are never read here.
+            .Select(p => new { p.Id, p.Title, p.SectionId, Length = p.Html.Length,
+                               Short = p.Html.Length <= PageBody.ScanLimit ? p.Html : "" })
             .ToListAsync(ct);
         return pages.Select(p => new BinderPageRow(p.Id, p.Title, area,
-                p.SectionId is int sid ? paths[sid] : SectionPath.Root))
+                p.SectionId is int sid ? paths[sid] : SectionPath.Root, new PageBodySample(p.Short, p.Length)))
             .ToList();
     }
 

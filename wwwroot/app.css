@@ -2390,6 +2390,9 @@ html {
 .type-workbook { background: #1d6f42; color: white; }
 .type-wordfile { background: #2b579a; color: white; }
 .type-pdf { background: #b02a37; color: white; }
+/* "Empty": a titled page with no content yet. Outlined, so it reads as a note, not a type. */
+.type-badge.item-marker { background: transparent; color: #495057; border: 1px dashed #868e96; }
+.online-empty-body { color: #6c757d; font-style: italic; }
 
 .library-section-hint { padding: 2rem 0.5rem; }
 

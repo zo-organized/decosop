@@ -32,9 +32,9 @@ public enum ItemOrigin
 /// <summary>A page or file's identity: page IDs and catalog file IDs are separate numbers.</summary>
 public sealed record ItemRef(ItemOrigin Origin, int Id);
 
-/// <summary>A Binder page, with the state of its SOP record if it has one.</summary>
+/// <summary>A Binder page, with the state of its SOP record if it has one, and whether it has no content (<see cref="PageBody"/>).</summary>
 public sealed record BinderPage(
-    int PageId, string Title, LibraryArea Area, SectionPath Section, SopStanding Sop, int? SourceFileId)
+    int PageId, string Title, LibraryArea Area, SectionPath Section, SopStanding Sop, int? SourceFileId, bool IsEmpty = false)
 {
     public ItemRef Ref => new(ItemOrigin.BinderPage, PageId);
 }
@@ -52,7 +52,8 @@ public sealed record SyncedFile(
 /// One item of the Library: what it is, where selecting it opens it to read
 /// (<see cref="Destination"/>), and the edit actions its reading pane offers
 /// (<see cref="EditActions"/>). A row never shows an edit action itself.
+/// <see cref="IsEmpty"/> marks a Binder page with no content yet ("Empty").
 /// </summary>
 public sealed record LibraryItem(
     ItemRef Ref, string Title, SectionPath Section, LibraryItemType Type,
-    ItemTarget Destination, IReadOnlyList<ItemAction> EditActions);
+    ItemTarget Destination, IReadOnlyList<ItemAction> EditActions, bool IsEmpty = false);

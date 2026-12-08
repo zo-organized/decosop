@@ -76,6 +76,10 @@
                                     <span class="list-item-title">@item.Title</span>
                                     <span class="list-item-meta">
                                         <span class="type-badge type-@item.Type.ToString().ToLowerInvariant()">@item.TypeLabel</span>
+                                        @if (item.Marker is { } marker)
+                                        {
+                                            <span class="type-badge item-marker">@marker</span>
+                                        }
                                     </span>
                                 </a>
                             </li>

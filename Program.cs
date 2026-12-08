@@ -119,6 +119,7 @@ builder.Services.AddScoped<DecoSOP.Components.Library.LibrarySelection>();
 builder.Services.AddScoped<DecoSOP.Components.Library.IFolderLooks, DecoSOP.Components.Library.FolderLooks>();
 builder.Services.AddScoped<DecoSOP.Components.Library.SectionTreeViewModel>();
 builder.Services.AddScoped<DecoSOP.Components.Library.SectionContentsViewModel>();
+builder.Services.AddScoped<DecoSOP.Components.Library.EditorContentReader>();
 builder.Services.AddScoped<DecoSOP.Components.Library.NewSubfolderViewModel>();
 builder.Services.AddTransient<DecoSOP.Components.Library.FileReadingViewModel>();
 builder.Services.AddScoped<DecoSOP.Components.Library.ListPanelViewModel>();

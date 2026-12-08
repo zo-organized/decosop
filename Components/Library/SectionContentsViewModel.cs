@@ -7,9 +7,10 @@ namespace DecoSOP.Components.Library;
 /// <summary>
 /// One row of the middle column. Its only link opens the item to read in the third column; a row
 /// has no edit, desktop-app or download button (those are in the reading pane).
+/// <see cref="Marker"/> is a second tag, "Empty" for a page with no content yet.
 /// </summary>
 public sealed record SectionItemRow(
-    ItemRef Ref, string Title, LibraryItemType Type, string TypeLabel, string Href);
+    ItemRef Ref, string Title, LibraryItemType Type, string TypeLabel, string Href, string? Marker = null);
 
 /// <summary>A section's own items; subsections are groups that can be collapsed.</summary>
 public sealed record SectionGroupRow(SectionPath Path, string Label, bool IsSelected, bool Collapsed, IReadOnlyList<SectionItemRow> Items);
@@ -63,7 +64,10 @@ public sealed class SectionContentsViewModel(
         => LibraryLocation.PathOf(row.Href).Equals(LibraryLocation.PathOf(currentUri), StringComparison.OrdinalIgnoreCase);
 
     private SectionItemRow Row(LibraryItem item)
-        => new(item.Ref, item.Title, item.Type, TypeLabel(item.Type), links.Href(item.Destination, Section));
+        => new(item.Ref, item.Title, item.Type, TypeLabel(item.Type), links.Href(item.Destination, Section),
+            item.IsEmpty ? EmptyMarker : null);
+
+    public const string EmptyMarker = "Empty";
 
     public static string TypeLabel(LibraryItemType type) => type switch
     {

@@ -135,5 +135,5 @@ public static class LibraryItemRules
         => new(kind, new OfficeAppTarget(file.Area, file.FileId, file.FileName, file.RelativePath, app));
 
     private static LibraryItem Row(BinderPage page, LibraryItemType type, params ItemAction[] actions)
-        => new(page.Ref, page.Title, page.Section, type, DestinationOf(page), actions);
+        => new(page.Ref, page.Title, page.Section, type, DestinationOf(page), actions, page.IsEmpty);
 }
