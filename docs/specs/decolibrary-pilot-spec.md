@@ -489,10 +489,15 @@ Rules:
 
 **Previews.** Word, Excel and PowerPoint previews are made **on the DecoLibrary host** by
 LibreOffice converting the file to PDF. Staff PCs do not need LibreOffice. **When a preview cannot
-be made** (LibreOffice missing on the host, conversion failed or timed out), the viewer **says why**
-in plain words (for example "Preview isn't available: the server can't convert Word files right
-now") and offers explicit choices: **Edit in Word/Excel** (when the item can be edited) and
-**Download**. Neither happens until the person clicks one.
+be made**, the viewer **says why** in plain words and offers explicit choices; nothing happens until
+the person clicks one:
+
+| Reason | Choices |
+|---|---|
+| LibreOffice missing on the host | **Edit in Word/Excel/PowerPoint** first, **Download** second |
+| The file couldn't be converted (damaged, password-protected, not what its name says, or the conversion took too long) | **Edit in Word/Excel/PowerPoint** first, **Download** second |
+| The file isn't on the server (moved, renamed, deleted or still syncing) | None: both would fail. The message says to try again later |
+| A type the Library never previews | **Download** |
 
 **Where staff open Office files.** Edit in Word/Excel uses the `ms-word:` / `ms-excel:` links built
 from the Open-in-Office base setting (§5). From staff PCs that base must be the SharePoint/OneDrive
