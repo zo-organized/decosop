@@ -76,6 +76,15 @@ public static class LibraryItemRules
         };
     }
 
+    /// <summary>
+    /// Whether the reading pane warns, beside Edit in Word, that saving a changed Word file sends the
+    /// SOP back to be checked: only for the Word original of an SOP waiting for review, whose Binder
+    /// copy was made from the file as it was. Not for an ordinary Word file or an Official SOP's
+    /// page. (When the Reviewed state arrives, the same note extends to it.)
+    /// </summary>
+    public static bool NeedsReReviewNote(LibraryItem item)
+        => item.Type == LibraryItemType.SopAwaitingReview && item.EditActions.Any(a => a.Kind == ItemActionKind.EditInWord);
+
     /// <summary>The page as a browsing row, or null when browsing does not show it (a working copy, or retired).</summary>
     public static LibraryItem? Browse(BinderPage page)
     {

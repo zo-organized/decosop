@@ -165,6 +165,44 @@ public sealed class LibraryReadFirstTests : IAsyncLifetime
         Assert.Null(pane.Notice);
     }
 
+    // ---- the re-review note beside Edit in Word ----
+
+    [Fact]
+    public async Task TheReReviewNote_ShowsForAWaitingWordSop_NotForAnOrdinaryWordForm_OrAnOfficialHtmlSop()
+    {
+        // A Word SOP waiting for review: the note, once, beside Edit in Word.
+        var waiting = Pane();
+        await waiting.LoadAsync(LibraryArea.Sops, _s.WaitingFile);
+        Assert.Equal(["Edit in Word"], waiting.EditActions.Select(a => a.Label));
+        Assert.Equal("If you change and save the Word file, the Binder copy must be checked against the updated file before it can go live.",
+            waiting.ReReviewNote);
+
+        // Not repeated in the no-preview notice, which offers Edit in Word too.
+        _previews.Converter = false;
+        var noPreview = Pane();
+        await noPreview.LoadAsync(LibraryArea.Sops, _s.WaitingFile);
+        await noPreview.PrepareAsync();
+        Assert.Equal("Edit in Word", noPreview.Notice!.MainChoice!.Label);
+        Assert.DoesNotContain("Binder copy", noPreview.Notice.Text);
+        Assert.NotNull(noPreview.ReReviewNote);
+        _previews.Converter = true;
+
+        // An ordinary Word form: Edit in Word, no note.
+        await _s.WriteAsync("Surgery/Forms/Visit form.docx", SopBinder.Docx("Visit"));
+        await _s.B.SyncAsync();
+        var form = Pane();
+        await form.LoadAsync(LibraryArea.Sops, (await _s.B.CatalogFileAsync("Surgery/Forms/Visit form.docx")).Id);
+        Assert.Equal(LibraryItemType.WordFile, form.Reading!.Item.Type);
+        Assert.Equal(["Edit in Word"], form.EditActions.Select(a => a.Label));
+        Assert.Null(form.ReReviewNote);
+
+        // An Official SOP opens as its HTML page with Edit page, and its Word original has no pane: no note anywhere.
+        var official = (await _s.ContentsAsync(LibraryScene.Surgery)).Items.Single(i => i.Type == LibraryItemType.OfficialSop);
+        Assert.Equal([ItemActionKind.EditPage], official.EditActions.Select(a => a.Kind));
+        Assert.False(LibraryItemRules.NeedsReReviewNote(official));
+        Assert.Null(await Reading.HandleAsync(new GetFileReadingQuery(LibraryArea.Sops, _s.AcceptedFile)));
+    }
+
     [Fact]
     public async Task AWorkbookPreviews_WithEditInExcel_AndAPdfPreviewsItself_WithNoEdit()
     {
@@ -189,7 +227,7 @@ public sealed class LibraryReadFirstTests : IAsyncLifetime
         => Assert.Null(await Reading.HandleAsync(new GetFileReadingQuery(LibraryArea.Sops, _s.AcceptedFile)));
 
     [Fact]
-    public async Task NoConverter_SaysSo_AndPutsOpenInWordFirst_NotDownload()
+    public async Task NoConverter_SaysSo_AndPutsEditInWordFirst_NotDownload()
     {
         _previews.Converter = false;
         var pane = Pane();
@@ -200,14 +238,14 @@ public sealed class LibraryReadFirstTests : IAsyncLifetime
         var notice = pane.Notice!;
         Assert.Equal(PreviewProblem.ConverterMissing, notice.Problem);
         Assert.Contains("LibreOffice", notice.Text);
-        Assert.Equal("Open in Word", notice.MainChoice!.Label);
+        Assert.Equal("Edit in Word", notice.MainChoice!.Label);
         Assert.StartsWith("ms-word:", notice.MainChoice.Href);
         Assert.True(notice.OffersDownload);
         Assert.Equal(0, _previews.Conversions);
     }
 
     [Fact]
-    public async Task AFileTheConverterCantRead_IsUnreadable_WithOpenInExcelFirst()
+    public async Task AFileTheConverterCantRead_IsUnreadable_WithEditInExcelFirst()
     {
         _previews.ConversionWorks = false;
         var pane = Pane();
@@ -216,7 +254,7 @@ public sealed class LibraryReadFirstTests : IAsyncLifetime
 
         Assert.Equal(PreviewProblem.Unreadable, pane.Notice!.Problem);
         Assert.Contains("couldn't read", pane.Notice.Text);
-        Assert.Equal("Open in Excel", pane.Notice.MainChoice!.Label);
+        Assert.Equal("Edit in Excel", pane.Notice.MainChoice!.Label);
         Assert.Null(pane.PreviewSrc);
     }
 

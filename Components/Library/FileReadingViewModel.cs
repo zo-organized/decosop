@@ -33,6 +33,16 @@ public sealed class FileReadingViewModel(
 
     public IReadOnlyList<ReadingAction> EditActions { get; private set; } = [];
 
+    /// <summary>The pane's one note beside Edit in Word for an SOP waiting for review.</summary>
+    public const string ReReviewNoteText =
+        "If you change and save the Word file, the Binder copy must be checked against the updated file before it can go live.";
+
+    /// <summary>
+    /// The note to show once in the pane, beside the edit actions, or null when the file needs none
+    /// (<see cref="LibraryItemRules.NeedsReReviewNote"/>). The no-preview notice does not repeat it.
+    /// </summary>
+    public string? ReReviewNote => Reading is { } r && LibraryItemRules.NeedsReReviewNote(r.Item) ? ReReviewNoteText : null;
+
     /// <summary>Loads the pane for a file. Call <see cref="PrepareAsync"/> next to make an Office file's preview.</summary>
     public async Task LoadAsync(LibraryArea area, int fileId, CancellationToken ct = default)
     {
@@ -74,13 +84,13 @@ public sealed class FileReadingViewModel(
 
     /// <summary>
     /// The explanation for each reason. When the file has a desktop app, opening it there is the
-    /// main choice ("Open in Word"); a download is only offered as a secondary link, and never for
+    /// main choice, with the same label as the toolbar's ("Edit in Word"); a download is only offered as a secondary link, and never for
     /// a file that isn't on the server.
     /// </summary>
     public static PreviewNotice NoticeFor(PreviewProblem problem, FileKind kind, ReadingAction? edit)
     {
         var app = AppName(kind);
-        var main = edit is null || app is null ? null : edit with { Label = $"Open in {app}" };
+        var main = edit is null || app is null ? null : edit;
         return problem switch
         {
             PreviewProblem.SourceMissing => new(problem, "The file isn't on the server",

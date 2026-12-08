@@ -72,6 +72,11 @@ else
                 }
             </div>
         </div>
+        @if (Pane.ReReviewNote is { } note)
+        {
+            @* Once per pane, under the toolbar's Edit in Word; the no-preview notice doesn't repeat it. *@
+            <p class="reading-edit-note" role="note">@note</p>
+        }
 
         @if (showReplacePanel)
         {
