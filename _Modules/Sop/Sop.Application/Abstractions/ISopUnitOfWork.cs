@@ -40,6 +40,33 @@ public interface ISopRepository
 
     /// <summary>Adds the version and assigns its ID. Versions are never changed afterwards.</summary>
     Task AddOfficialVersionAsync(OfficialVersion version, CancellationToken ct = default);
+
+    // ---- the migration (D16, D17) ----
+
+    /// <summary>The go-live marker, or null while the migration is open.</summary>
+    Task<MigrationClosure?> GetMigrationClosureAsync(CancellationToken ct = default);
+    Task AddMigrationClosureAsync(MigrationClosure closure, CancellationToken ct = default);
+
+    /// <summary>Every imported SOP not yet published or excluded: Imported, Flagged and Reviewed.</summary>
+    Task<IReadOnlyList<SopRecord>> GetUnpublishedImportsAsync(CancellationToken ct = default);
+
+    Task<MigrationMember?> GetMigrationMemberAsync(int sopId, CancellationToken ct = default);
+    Task AddMigrationMemberAsync(MigrationMember member, CancellationToken ct = default);
+
+    // ---- changed originals after publish (§6.6) ----
+
+    Task<SourceResolution?> GetResolutionByOperationAsync(string operationId, CancellationToken ct = default);
+    Task AddResolutionAsync(SourceResolution resolution, CancellationToken ct = default);
+
+    // ---- archive batches (§8.4) ----
+
+    Task<ArchiveBatch?> GetBatchByRequestKeyAsync(string requestKey, CancellationToken ct = default);
+    Task<ArchiveBatch?> GetBatchAsync(int batchId, CancellationToken ct = default);
+
+    /// <summary>The SOPs among <paramref name="sopIds"/> already listed in a batch (pending or verified).</summary>
+    Task<IReadOnlySet<int>> GetBatchedSopIdsAsync(IReadOnlyCollection<int> sopIds, CancellationToken ct = default);
+
+    Task AddBatchAsync(ArchiveBatch batch, CancellationToken ct = default);
 }
 
 /// <summary>Reads for queries; no transaction.</summary>
@@ -56,4 +83,22 @@ public interface ISopReader
     Task<IReadOnlyList<OfficialVersion>> GetOfficialVersionsAsync(int sopId, CancellationToken ct = default);
 
     Task<OfficialVersion?> GetOfficialVersionAsync(int officialVersionId, CancellationToken ct = default);
+
+    /// <summary>Every SOP record, for the migration screens and the report.</summary>
+    Task<IReadOnlyList<SopRecord>> GetAllAsync(CancellationToken ct = default);
+
+    /// <summary>Every official version's facts without its content, oldest first per SOP.</summary>
+    Task<IReadOnlyList<OfficialVersionStamp>> GetOfficialVersionStampsAsync(CancellationToken ct = default);
+
+    Task<MigrationClosure?> GetMigrationClosureAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<MigrationMember>> GetMigrationMembersAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<SourceResolution>> GetResolutionsAsync(int sopId, CancellationToken ct = default);
+
+    /// <summary>Newest first, with their entries.</summary>
+    Task<IReadOnlyList<ArchiveBatch>> GetBatchesAsync(CancellationToken ct = default);
+    Task<ArchiveBatch?> GetBatchAsync(int batchId, CancellationToken ct = default);
 }
+
+/// <summary>An official version's facts without its title and content (for the report).</summary>
+public sealed record OfficialVersionStamp(
+    int OfficialVersionId, int SopId, int Number, DateTime CreatedAt, string? SavedBy, OfficialVersionReason Reason);

@@ -5,7 +5,6 @@ using DecoSOP.Services.Online;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Sop.Application;
-using Sop.Application.Commands.AcceptImportedSop;
 using Sop.Application.Commands.CreateBinderSop;
 using Sop.Application.Commands.FlagImportedSop;
 using Sop.Application.Commands.RestoreSopVersion;
@@ -240,7 +239,7 @@ public sealed class SopBinderTests : IDisposable
         Assert.Equal((1, OfficialVersionReason.Created, "<p>new</p>"), (v.Number, v.Reason, v.Html));
     }
 
-    // ---------- acceptance against real files ----------
+    // ---------- review against real files ----------
 
     [Fact]
     public async Task TheHashDecides_AModifiedTimeChangeAloneDoesNotBlock_ChangedAndMissingOriginalsDo()
@@ -256,7 +255,7 @@ public sealed class SopBinderTests : IDisposable
         {
             var file = await _b.CatalogFileAsync($"Dept/{name}");
             var imported = await _b.ImportAsync(name, catalogId: file.Id, hash: hash);
-            return await _b.Accept.HandleAsync(new AcceptImportedSopCommand(imported.SopId!.Value, "Pat"));
+            return await _b.ReviewAsync(imported.SopId!.Value);
         }
 
         File.SetLastWriteTimeUtc(Full("Touched.docx"), DateTime.UtcNow.AddDays(3));
@@ -271,7 +270,7 @@ public sealed class SopBinderTests : IDisposable
         var touched = await _b.CatalogFileAsync("Dept/Touched.docx");
         var uncatalogued = await _b.ImportAsync("Uncatalogued", catalogId: touched.Id + 1000, hash: hash);
         Assert.Equal(SourceProblem.Missing,
-            (await _b.Accept.HandleAsync(new AcceptImportedSopCommand(uncatalogued.SopId!.Value, "Pat"))).Problem);
+            (await _b.ReviewAsync(uncatalogued.SopId!.Value)).Problem);
     }
 
     [Fact]
@@ -285,7 +284,7 @@ public sealed class SopBinderTests : IDisposable
 
         SopResult r;
         using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))   // Word has it open exclusively
-            r = await _b.Accept.HandleAsync(new AcceptImportedSopCommand(imported.SopId!.Value, "Pat"));
+            r = await _b.ReviewAsync(imported.SopId!.Value);
 
         Assert.Equal(SourceProblem.Unreadable, r.Problem);
         var sop = await _b.Reader.GetByIdAsync(imported.SopId!.Value);

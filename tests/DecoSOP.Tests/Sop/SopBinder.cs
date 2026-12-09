@@ -11,10 +11,16 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Sop.Application;
 using Sop.Application.Abstractions;
-using Sop.Application.Commands.AcceptImportedSop;
 using Sop.Application.Commands.CreateBinderSop;
 using Sop.Application.Commands.FlagImportedSop;
 using Sop.Application.Commands.ImportWordSop;
+using Sop.Application.Commands.MarkNotSop;
+using Sop.Application.Commands.MarkSopReviewed;
+using Sop.Application.Commands.MarkSopsReviewedInSection;
+using Sop.Application.Commands.PublishHeldBackSop;
+using Sop.Application.Commands.PublishReviewedSops;
+using Sop.Application.Commands.RecheckWordSource;
+using Sop.Domain;
 using Sop.Application.Commands.RestoreSopVersion;
 using Sop.Application.Commands.RetireSop;
 using Sop.Application.Commands.SaveSopPage;
@@ -73,9 +79,15 @@ internal sealed class SopBinder : IDisposable
     public CreateBinderSopCommandHandler Create => new(Uow, Notify, TimeProvider.System);
     public FlagImportedSopCommandHandler Flag => new(Uow, Notify, TimeProvider.System);
     public ImportWordSopCommandHandler Import => new(Uow, TimeProvider.System);
-    public AcceptImportedSopCommandHandler Accept => new(Uow, Reader, Catalog, Notify, TimeProvider.System);
+    public MarkSopReviewedCommandHandler MarkReviewed => new(Uow, Reader, Catalog, TimeProvider.System);
+    public MarkSopsReviewedInSectionCommandHandler MarkSectionReviewed => new(Uow, Reader, PageDirectory, Catalog, TimeProvider.System);
+    public MarkNotSopCommandHandler NotSop => new(Uow, Notify, TimeProvider.System);
+    public PublishReviewedSopsCommandHandler Publish => new(Uow, Reader, Catalog, Notify, TimeProvider.System);
+    public PublishHeldBackSopCommandHandler PublishHeldBack => new(Uow, Reader, Catalog, Notify, TimeProvider.System);
+    public RecheckWordSourceCommandHandler Recheck => new(Uow, TimeProvider.System);
+    public BinderSopPageDirectory PageDirectory => new(Online);
     public GetSopsForPagesQueryHandler SopsForPages => new(Reader);
-    public global::Sop.Application.Queries.GetReviewImports.GetReviewImportsQueryHandler ReviewImports => new(Reader);
+    public global::Sop.Application.Queries.GetReviewImports.GetReviewImportsQueryHandler ReviewImports => new(Reader, PageDirectory);
     public OfficialCopyLookup Lookup => new(new GetOfficialCopiesQueryHandler(Reader), SopsForPages);
     public OnlineBinderService Binder => new(Online, new SyncNotificationService());
 
@@ -124,16 +136,54 @@ internal sealed class SopBinder : IDisposable
         => await Import.HandleAsync(new ImportWordSopCommand(sectionId, title, html, DateTime.UtcNow,
             $"Dept/{title}.docx", catalogId, hash, 10, DateTime.UtcNow));
 
-    /// <summary>An Official SOP, accepted against a fake catalog. Returns (pageId, sopId).</summary>
+    /// <summary>An Official SOP (imported, reviewed and published), seeded without go-live. Returns (pageId, sopId).</summary>
     public async Task<(int PageId, int SopId)> OfficialAsync(string title = "Sterilization", string html = "<p>v1</p>", int catalogId = 1)
     {
         var imported = await ImportAsync(title, html, catalogId, "abc");
-        var catalog = Catalog;
-        Catalog = new FixedCatalog(new SourceFileHash(SourceFileStatus.Found, "abc"));
-        var accepted = await Accept.HandleAsync(new AcceptImportedSopCommand(imported.SopId!.Value, "Pat"));
-        Catalog = catalog;
-        if (!accepted.Succeeded) throw new InvalidOperationException(accepted.Message);
+        await SeedPublishedAsync(imported.SopId!.Value);
         return (imported.Page!.PageId, imported.SopId!.Value);
+    }
+
+    /// <summary>Marks the SOP reviewed through the real command, as Review imports does: the page version and Word fingerprint on screen.</summary>
+    public async Task<SopResult> ReviewAsync(int sopId, string by = "Pat")
+    {
+        var sop = (await Reader.GetByIdAsync(sopId))!;
+        return await MarkReviewed.HandleAsync(new MarkSopReviewedCommand(sopId, (await PageAsync(sop.PageId)).Version, sop.CurrentConvertedHash!, by));
+    }
+
+    /// <summary>
+    /// The go-live Publish through the real command: <paramref name="publish"/> as the go/no-go
+    /// screen showed them, every other unpublished import held back.
+    /// </summary>
+    public async Task<PublishResult> GoLiveAsync(params int[] publish)
+    {
+        var waiting = await Reader.GetByStatesAsync([SopState.Imported, SopState.Flagged, SopState.Reviewed]);
+        var items = waiting.Where(s => publish.Contains(s.SopId))
+            .Select(s => new PublishItem(s.SopId, s.ReviewedHash ?? "", s.ReviewedPageVersion ?? 0)).ToList();
+        return await Publish.HandleAsync(new PublishReviewedSopsCommand(Guid.NewGuid().ToString("N"), items,
+            waiting.Where(s => !publish.Contains(s.SopId)).Select(s => s.SopId).ToList(), "Jennifer"));
+    }
+
+    /// <summary>
+    /// Test seeding only: marks an imported SOP reviewed against its converted hash and publishes
+    /// it with official version 1, as the go-live Publish does for one SOP, but without hashing a
+    /// file and without closing the migration (so a test can make several SOPs official).
+    /// </summary>
+    public async Task SeedPublishedAsync(int sopId, string by = "Pat")
+    {
+        await using var scope = await Uow.BeginAsync();
+        var sop = (await scope.Sops.GetByIdAsync(sopId))!;
+        var page = (await scope.Pages.GetPageAsync(sop.PageId))!;
+        var now = DateTime.UtcNow;
+        sop.MarkReviewed(sop.CurrentConvertedHash!, page.Version, now, by);
+        sop.Publish(now, by);
+        await scope.Sops.UpdateAsync(sop);
+        var version = OfficialVersion.Record(sop, await scope.Sops.NextOfficialNumberAsync(sop.SopId), page.Version,
+            page.Title, page.Html, now, page.SavedBy, by, OfficialVersionReason.Accepted);
+        await scope.Sops.AddOfficialVersionAsync(version);
+        sop.PointToOfficialVersion(version);
+        await scope.Sops.UpdateAsync(sop);
+        await scope.CommitAsync();
     }
 
     public async Task<OnlinePage> PageAsync(int id)

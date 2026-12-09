@@ -86,6 +86,27 @@ public sealed class BinderSopPageDirectory(IDbContextFactory<OnlineDbContext> db
             .Where(p => p.DeletedAt == null && p.SectionId != null && sectionIds.Contains(p.SectionId.Value))
             .Select(p => p.Id).ToListAsync(ct);
     }
+
+    public async Task<IReadOnlyDictionary<int, SopPageFacts>> GetFactsAsync(IReadOnlyCollection<int> pageIds, CancellationToken ct = default)
+    {
+        if (pageIds.Count == 0) return new Dictionary<int, SopPageFacts>();
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var ids = pageIds.Distinct().ToList();
+        var pages = await db.Pages.AsNoTracking().Where(p => ids.Contains(p.Id))
+            .Select(p => new { p.Id, p.Title, p.SectionId, p.Version, Deleted = p.DeletedAt != null }).ToListAsync(ct);
+        var sections = await db.Sections.AsNoTracking().Where(s => s.Module == OnlineModule.Sop)
+            .Select(s => new { s.Id, s.ParentId, s.Name }).ToDictionaryAsync(s => s.Id, ct);
+
+        string PathOf(int? sectionId)
+        {
+            var names = new List<string>();
+            for (var id = sectionId; id is int i && sections.TryGetValue(i, out var s) && names.Count < 64; id = s.ParentId)
+                names.Insert(0, s.Name);
+            return string.Join(" / ", names);
+        }
+
+        return pages.ToDictionary(p => p.Id, p => new SopPageFacts(p.Id, p.Title, p.SectionId, PathOf(p.SectionId), p.Version, p.Deleted));
+    }
 }
 
 /// <summary>After a committed SOP change: refresh open sidebars and the search index.</summary>

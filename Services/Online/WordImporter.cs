@@ -78,6 +78,23 @@ public static class WordImporter
 {
     private sealed record Candidate(string FullPath, IReadOnlyList<string> Folders, string Title);
 
+    /// <summary>
+    /// When go-live happened, read without creating or upgrading anything: null for a database that
+    /// does not exist yet or has no go-live marker.
+    /// </summary>
+    internal static async Task<DateTime?> MigrationClosedAsync(string dbPath)
+    {
+        if (!File.Exists(dbPath)) return null;
+        await using var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={dbPath};Mode=ReadOnly");
+        await conn.OpenAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'SopMigrationClosure'";
+        if (System.Convert.ToInt64(await cmd.ExecuteScalarAsync()) == 0) return null;
+        cmd.CommandText = "SELECT ClosedAt FROM SopMigrationClosure LIMIT 1";
+        var value = await cmd.ExecuteScalarAsync();
+        return value is string text ? DateTime.Parse(text, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal) : null;
+    }
+
     public static async Task<int> RunAsync(string[] args)
     {
         var folder = args.Skip(1).FirstOrDefault(a => !a.StartsWith("--"));
@@ -106,6 +123,15 @@ public static class WordImporter
             return 1;
         }
         var sopRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sopRootOption ?? folder));
+
+        // After go-live the importer is closed for SOPs (spec §6.7): refused before anything is
+        // written, the dry run included. New SOPs come from the Binder (New page, Import Word document).
+        if (isSop && await MigrationClosedAsync(dbPath) is { } closedAt)
+        {
+            Console.Error.WriteLine($"Go-live happened on {closedAt.ToLocalTime():yyyy-MM-dd}: Word SOPs are no longer imported. "
+                + "Create the SOP in the Binder instead (New page, or Import Word document). Nothing was imported.");
+            return 1;
+        }
 
         // SOP paths and Binder folders are both built from the SOP root, so the import folder
         // has to be inside it (a department folder, or the root itself).
@@ -170,10 +196,34 @@ public static class WordImporter
         var reportPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(dbPath))!,
             $"online-import-report-{DateTime.Now:yyyyMMdd-HHmmss}.csv");
         var report = new StringBuilder("Status,File,Detail\r\n");
-        int imported = 0, skipped = 0, failed = 0;
+        int imported = 0, refreshed = 0, skipped = 0, failed = 0;
         var clock = Stopwatch.StartNew();
 
         using var docConverter = new LegacyDocConverter();
+
+        // Converts exactly these bytes (the ones hashed) to the Binder's sanitised house style.
+        (string Html, IReadOnlyList<string> Warnings) Convert(byte[] bytes, Candidate c)
+        {
+            var snapshot = docConverter.Snapshot(bytes, Path.GetExtension(c.FullPath));
+            var docxPath = Path.GetExtension(c.FullPath).Equals(".doc", StringComparison.OrdinalIgnoreCase)
+                ? docConverter.ToDocx(snapshot)
+                : snapshot;
+
+            var (docx, colorStyleMap) = WordColors.Tag(docxPath);
+            Mammoth.IResult<string> converted;
+            using (docx)
+            {
+                var converter = new Mammoth.DocumentConverter();
+                if (colorStyleMap.Length > 0) converter = converter.AddStyleMap(colorStyleMap);
+                converted = converter.ConvertToHtml(docx);
+            }
+            foreach (var temp in new[] { snapshot, docxPath }.Distinct())
+                try { File.Delete(temp); } catch (IOException) { }   // the rest go with the temp folder
+            var html = OnlineHtml.Sanitize(ApplyHouseStyle(converted.Value, c.Title));
+            if (html.Length > OnlineHtml.MaxHtmlChars)
+                throw new InvalidOperationException("Converted page is larger than the binder allows");
+            return (html, converted.Warnings.Select(w => w.ToString() ?? "").ToList());
+        }
 
         for (var i = 0; i < candidates.Count; i++)
         {
@@ -187,17 +237,23 @@ public static class WordImporter
                 var relPath = RelPath(c);
 
                 // SOPs are matched by their Word file, never by title: two files with the same title
-                // are two SOPs, and a file that already has an SOP is never imported twice or
-                // overwritten. A changed file is marked for a person to decide (spec §6.6).
+                // are two SOPs, and a file that already has an SOP never creates a second one (§6.7).
+                // Unchanged: skipped (working copy and review kept). Changed before publish: converted
+                // again into a new version of the same page, needing another review. Changed after
+                // publish: never re-converted; the Binder page stays official.
                 if (isSop && await sopReader.GetBySourcePathAsync(relPath) is { } existing)
                 {
-                    skipped++;
-                    var recheck = await recheckSop.HandleAsync(new RecheckWordSourceCommand(existing.SopId, sourceHash));
-                    report.Append(Csv("skipped", c.FullPath, recheck switch
+                    var changed = !global::Sop.Domain.SopRecord.SameHash(existing.CurrentConvertedHash, sourceHash);
+                    var newHtml = changed && existing.IsWorkingCopy ? Convert(bytes, c).Html : null;
+                    var recheck = await recheckSop.HandleAsync(new RecheckWordSourceCommand(existing.SopId, sourceHash, newHtml));
+                    if (recheck == WordSourceRecheck.ChangedConvertedAgain) refreshed++; else skipped++;
+                    report.Append(Csv(recheck == WordSourceRecheck.ChangedConvertedAgain ? "refreshed" : "skipped", c.FullPath, recheck switch
                     {
-                        WordSourceRecheck.Unchanged => "already imported",
-                        WordSourceRecheck.ChangedFlaggedForReview => "changed since import: not overwritten; flagged in Review imports",
-                        WordSourceRecheck.ChangedOfficialKept => "changed since acceptance: not overwritten; the Binder page stays official",
+                        WordSourceRecheck.Unchanged => "already imported, unchanged",
+                        WordSourceRecheck.ChangedConvertedAgain => "changed since conversion: converted again as a new page version; any review cleared; needs another review",
+                        WordSourceRecheck.ChangedFlaggedForReview => "changed since conversion: flagged in Review imports",
+                        WordSourceRecheck.ChangedOfficialKept => "changed since publish: not converted again; the Binder page stays official",
+                        WordSourceRecheck.NotAnSop => "marked Not an SOP: stays an ordinary Word file",
                         _ => "SOP retired",
                     }));
                     continue;
@@ -211,27 +267,9 @@ public static class WordImporter
                     report.Append(Csv("skipped", c.FullPath, "already imported"));
                     continue;
                 }
-                var snapshot = docConverter.Snapshot(bytes, Path.GetExtension(c.FullPath));
-                var docxPath = Path.GetExtension(c.FullPath).Equals(".doc", StringComparison.OrdinalIgnoreCase)
-                    ? docConverter.ToDocx(snapshot)
-                    : snapshot;
-
-                var (docx, colorStyleMap) = WordColors.Tag(docxPath);
-                Mammoth.IResult<string> converted;
-                using (docx)
-                {
-                    var converter = new Mammoth.DocumentConverter();
-                    if (colorStyleMap.Length > 0) converter = converter.AddStyleMap(colorStyleMap);
-                    converted = converter.ConvertToHtml(docx);
-                }
-                foreach (var temp in new[] { snapshot, docxPath }.Distinct())
-                    try { File.Delete(temp); } catch (IOException) { }   // the rest go with the temp folder
-                var html = OnlineHtml.Sanitize(ApplyHouseStyle(converted.Value, c.Title));
-                if (html.Length > OnlineHtml.MaxHtmlChars)
-                    throw new InvalidOperationException("Converted page is larger than the binder allows");
-
+                var (html, warnings) = Convert(bytes, c);
                 var modified = File.GetLastWriteTimeUtc(c.FullPath);
-                var notes = converted.Warnings.Count == 0 ? "" : $"{converted.Warnings.Count} formatting note(s): {string.Join("; ", converted.Warnings.Take(3))}";
+                var notes = warnings.Count == 0 ? "" : $"{warnings.Count} formatting note(s): {string.Join("; ", warnings.Take(3))}";
                 if (isSop)
                 {
                     // Page and SOP record in one transaction: a failure leaves neither behind,
@@ -265,11 +303,11 @@ public static class WordImporter
             }
 
             if ((i + 1) % 25 == 0 || i == candidates.Count - 1)
-                Console.WriteLine($"  {i + 1}/{candidates.Count}  imported {imported}, skipped {skipped}, failed {failed}  ({clock.Elapsed:mm\\:ss})");
+                Console.WriteLine($"  {i + 1}/{candidates.Count}  imported {imported}, converted again {refreshed}, skipped {skipped}, failed {failed}  ({clock.Elapsed:mm\\:ss})");
         }
 
         await File.WriteAllTextAsync(reportPath, report.ToString(), Encoding.UTF8);
-        Console.WriteLine($"Done: imported {imported}, skipped {skipped}, failed {failed}. Report: {reportPath}");
+        Console.WriteLine($"Done: imported {imported}, converted again {refreshed}, skipped {skipped}, failed {failed}. Report: {reportPath}");
         return failed > 0 ? 2 : 0;
     }
 

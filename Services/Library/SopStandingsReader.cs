@@ -40,6 +40,8 @@ public sealed class SopStandingsReader(
     {
         SopState.Imported => SopStanding.Imported,
         SopState.Flagged => SopStanding.Flagged,
+        SopState.Reviewed => SopStanding.Reviewed,
+        SopState.NotSop => SopStanding.NotSop,
         SopState.Official => SopStanding.Official,
         SopState.Retired => SopStanding.Retired,
         _ => SopStanding.None,

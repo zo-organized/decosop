@@ -9,11 +9,23 @@ public enum SopState
     /// <summary>Imported, but the conversion needs fixing. Editable only inside Review imports.</summary>
     Flagged,
 
+    /// <summary>
+    /// A reviewer checked the working copy against its Word original (D17). Records the Word
+    /// fingerprint and the page version checked. Nothing changes for staff: they still read Word.
+    /// </summary>
+    Reviewed,
+
     /// <summary>The Binder page is the official SOP; every save is official (D5).</summary>
     Official,
 
     /// <summary>No longer in use. The page is hidden; its official versions are kept.</summary>
     Retired,
+
+    /// <summary>
+    /// The Word file is a form, not an SOP (§6.7): its working copy is hidden and the file stays an
+    /// ordinary Word file. Never published, never archived.
+    /// </summary>
+    NotSop,
 }
 
 /// <summary>How the SOP came to exist.</summary>
@@ -64,4 +76,47 @@ public enum OfficialVersionReason
 
     /// <summary>An earlier page version was put back.</summary>
     Restored,
+}
+
+/// <summary>What happened to an SOP of the migration at go-live (§6.1).</summary>
+public enum MigrationOutcome
+{
+    /// <summary>Published by the go-live Publish.</summary>
+    Published,
+
+    /// <summary>Deliberately left out at the go/no-go: stays Word-official until published on its own.</summary>
+    HeldBack,
+
+    /// <summary>A held-back SOP that was later reviewed and published on its own.</summary>
+    HeldBackPublished,
+}
+
+/// <summary>How a reviewer resolved an Official SOP's changed Word file (§6.6).</summary>
+public enum SourceResolutionKind
+{
+    /// <summary>The Word change was brought into the page by hand (a new official version).</summary>
+    Incorporated,
+
+    /// <summary>The Word change was not taken; the reason is recorded.</summary>
+    Declined,
+}
+
+/// <summary>Where one Word original of an archive batch stands (§8.4).</summary>
+public enum ArchiveEntryStatus
+{
+    /// <summary>Prepared: on the batch's list, to be moved by hand.</summary>
+    Pending,
+
+    /// <summary>The move was confirmed: the SOP record has its archive location.</summary>
+    Verified,
+}
+
+/// <summary>How a confirmed move was verified (§10 item 5).</summary>
+public enum ArchiveVerification
+{
+    /// <summary>The server read the file in the archive and its hash matched.</summary>
+    HashMatched,
+
+    /// <summary>The server cannot read the archive; the named profile confirmed the move after checking it.</summary>
+    ConfirmedByProfile,
 }

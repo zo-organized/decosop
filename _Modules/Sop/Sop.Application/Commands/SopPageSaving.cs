@@ -12,13 +12,15 @@ internal static class SopPageSaving
         null => SopResult.Refused(SopMessages.PrePilot),
         { State: SopState.Imported } => SopResult.Refused(SopMessages.WaitingForReview, sop.SopId),
         { State: SopState.Retired } => SopResult.Refused(SopMessages.Retired, sop.SopId),
+        { State: SopState.NotSop } => SopResult.Refused(SopMessages.NotSop, sop.SopId),
         _ => null,
     };
 
     /// <summary>
     /// Saves the page and, for an Official SOP whose content changed, records the official
-    /// version and points the SOP at it, all in the caller's scope. Flagged working copies are
-    /// saved without an official version. Does not commit.
+    /// version and points the SOP at it, all in the caller's scope. Flagged and Reviewed working
+    /// copies are saved without an official version; a Reviewed one goes back to Flagged, since its
+    /// page is no longer the version reviewed (§6.1). Does not commit.
     /// </summary>
     public static async Task<SopResult> SaveAsync(ISopWriteScope scope, SopRecord sop, int pageId, int? sectionId,
         string title, string html, int expectedVersion, bool overwrite, string? savedBy,
@@ -32,6 +34,11 @@ internal static class SopPageSaving
         }
 
         var page = outcome.Page!;
+        if (sop.State == SopState.Reviewed)
+        {
+            sop.WorkingCopyEdited(now, savedBy);
+            await scope.Sops.UpdateAsync(sop, ct);
+        }
         if (sop.State == SopState.Official && outcome.ContentChanged)
         {
             var number = await scope.Sops.NextOfficialNumberAsync(sop.SopId, ct);

@@ -127,6 +127,7 @@ builder.Services.AddScoped<DecoSOP.Components.Library.SearchHitLinks>();
 builder.Services.AddScoped<DecoSOP.Components.Library.RetiredSopCheck>();
 builder.Services.AddScoped<DecoSOP.Components.Library.FolderSections>();
 builder.Services.AddScoped<DecoSOP.Components.Library.SidebarViewModel>();
+builder.Services.AddTransient<DecoSOP.Components.SopWorkflow.ReviewImportsViewModel>();
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ClientIdentityService>();

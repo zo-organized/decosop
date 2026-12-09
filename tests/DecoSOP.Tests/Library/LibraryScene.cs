@@ -9,7 +9,6 @@ using Library.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Sop.Application;
-using Sop.Application.Commands.AcceptImportedSop;
 using Sop.Application.Commands.ImportWordSop;
 using Xunit;
 
@@ -63,8 +62,7 @@ internal sealed class LibraryScene : IDisposable
         FrontDeskFormsSection = (await B.Binder.CreateSectionAsync(OnlineModule.Sop, "Forms", frontDesk)).Id;
 
         var accepted = await ImportAsync("Sterilization", "Surgery/Sterilization.docx", AcceptedFile, SourceHash.Of(sterilization));
-        var ok = await B.Accept.HandleAsync(new AcceptImportedSopCommand(accepted.SopId!.Value, "Pat"));
-        Assert.True(ok.Succeeded, ok.Message);
+        await B.SeedPublishedAsync(accepted.SopId!.Value);
         AcceptedPage = accepted.Page!.PageId;
         WaitingPage = (await ImportAsync("Hand hygiene", "Surgery/Hand hygiene.docx", WaitingFile, "unused")).Page!.PageId;
     }

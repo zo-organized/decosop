@@ -19,6 +19,22 @@ public interface ISourceFileCatalog
     Task<SourceFileHash> HashAsync(int catalogId, CancellationToken ct = default);
 }
 
+/// <summary>
+/// What the server can see of an archive move (§8.4, §10 item 5). It never moves anything.
+/// </summary>
+public interface IArchiveLocations
+{
+    /// <summary>True while the Word original is still at its place under the SOP root (it has not been moved yet).</summary>
+    Task<bool> SourceStillPresentAsync(string sourceRelativePath, CancellationToken ct = default);
+
+    /// <summary>
+    /// The file's hash in the archive folder, or null when the server cannot read the archive (no
+    /// archive folder configured, or not reachable): then the move is confirmed by a person.
+    /// Refuses a path that leaves the archive folder.
+    /// </summary>
+    Task<SourceFileHash?> HashInArchiveAsync(string archivedRelativePath, CancellationToken ct = default);
+}
+
 /// <summary>Told after a committed change, so open screens and the search index refresh.</summary>
 public interface ISopNotifier
 {
