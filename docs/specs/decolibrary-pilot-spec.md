@@ -202,7 +202,9 @@ States:
 section), not Accept. Marking reviewed checks that the Word file's current hash equals
 `ConvertedHash` (the bytes the working copy came from), then records `ReviewedHash` and
 `ReviewedPageVersion`. It does not change
-what staff see.
+what staff see. **Marking a whole section reviewed skips** Flagged SOPs and SOPs that fail the hash
+check (§8.2): each of those is reviewed on its own, so a flagged page is never marked reviewed just
+because the rest of its section is ready.
 
 A review **stops holding**, and the SOP needs another review, when either:
 
@@ -217,10 +219,11 @@ is listed; whether the switch goes ahead with any SOP left out is Jennifer's go/
 (§8.4). Publish is all-or-nothing in one transaction: if it fails, nothing is official and staff
 keep reading Word.
 
-**After go-live.** Mark reviewed and Publish are no longer offered; the migration is closed. An
-SOP still in Imported, Flagged or Reviewed after go-live was deliberately left out at the go/no-go
-and is listed on the exceptions list until it is reviewed and published on its own (a single-SOP
-publish, with the same checks) or retired.
+**After go-live.** The migration is closed: section-wide Mark reviewed and the go-live Publish are
+no longer offered. An SOP still in Imported, Flagged or Reviewed after go-live was deliberately
+left out at the go/no-go (a **named holdback**) and is listed on the exceptions list. Only a named
+holdback can still be marked reviewed and published, one SOP at a time with the same checks, or
+retired. No other SOP enters this path.
 
 - **Review imports** is an explicit workflow screen listing Imported, Flagged and Reviewed SOPs and
   the exceptions list. It is the **only** place an unpublished working copy can be opened or edited.
@@ -538,6 +541,8 @@ Word/Excel"); §7.2 removes them.
 
 ### 8.1 Pull requests (each reviewed and merged separately)
 
+For operation contracts, layer ownership, handoffs and executable acceptance cases, see [Appendix A](#appendix-a-layer-by-layer-use-case-implementation-tables) (implementation tables for items 4–7).
+
 Every review checks the change against this spec, the §8.2 tests and the **§7.4 baseline**.
 
 1. **Sop module — first complete workflow.** *Merged (PR #7).* Sop projects in the ZO shape; SOP
@@ -781,3 +786,302 @@ from live, archive in verified batches, future SOPs without file moving, what op
 
 6. **GitHub runner on DECO-HOST** (`actions.runner.Susguine-decosop.DECO-HOST`) — stopped since
    2026-12-03, unused by releases; leave stopped or remove.
+
+## Appendix A. Layer-by-layer use-case implementation tables
+
+This is the implementation appendix for §8.1 items 4–7, based on DecoSOP development at `bdf67a1`. Sections 6–10 and D1–D20 govern behavior. Items 1–3 are the merged baseline. The tables specify planned changes, not approval to release, install, publish, or move files. New contract and storage names are proposed unless identified as existing.
+
+Reference format: [ZO Files owning plan](https://github.com/zo-organized/ZO/blob/f0dd9f5/docs/modules/files/files-plan.md), [pattern catalog](https://github.com/zo-organized/ZO/blob/4e95122/docs/guides/create-use-case.md#pattern-catalog), and [cross-module handoff questions](https://github.com/zo-organized/ZO/blob/4e95122/docs/guides/create-use-case.md#plan-a-cross-module-handoff). **Reuse** retains an existing part, **Change** extends it, **Add** introduces it, and **None** means the operation has no such part. A marker describes the work at that layer. Test entries are proposed acceptance cases, not passing results.
+
+### Shared contracts and ownership
+
+- **Entry and access.** DecoSOP is server-side Blazor. An in-process contract below means no new REST API, no MediatR and no client-supplied grant. The host supplies the chosen profile and time. Review imports is a workflow boundary, not authentication. Each write resolves area, source identity, state, phase and expected evidence on the server. Do not import ZO tenant rules or present a profile selection as proof of identity.
+- **References and payloads.** Host components/CLI/scheduler call Application commands or queries. Sop.Application depends inward on Sop.Domain and its own ports. Host adapters translate IDs, bounded content and projected facts for Pages/File; Sop.Infrastructure implements SQLite writes. Library consumes projected SOP standings through its adapter. No new reverse project reference, direct UI SQL or foreign module entity is needed.
+- **Persistence.** Reuse SopRecords, SopOfficialVersions and the Pages/PageVersions store in decosop-online.db via one shared SQLite transaction; the file catalog in decosop.db is read through its port. Proposed durable additions include migration closure and membership, review/reconciliation evidence and archive batch/inventory rows. Apply schema changes in app and CLI, preserve immutable history, and upgrade a populated older database twice. SourceHash identifies the initial import, ConvertedHash the exact converted bytes, and review evidence the specific checked source/page pair. Keep historical evidence when superseded.
+- **Existing Recheck handler.** `RecheckWordSource` (already in Sop.Application, used by the importer) stays. Reuse it where its behaviour fits; item 4 adds no separate reviewer Recheck action and no stored recheck results.
+- **Concurrency and outside effects.** No database lock can freeze OneDrive. Respect the §8.4 operational edit freeze, hash the exact bytes under review, and compare stored state/version again in the write scope. On unexpected changes refuse and refresh; never silently reduce the approved manifest. Use stable request identities for batch operations. Do not send success notifications before commit. Do not repeat a manual move to recover from a database error.
+- **Tests.** Unit-test handlers with fakes, test transactions, indexes and races on real SQLite, and exercise navigation and editor behavior from the UI. The refusal cases below vary the state, identity or evidence while keeping the allowed control otherwise the same. Run the existing CI test project plus installer/publish smoke checks. No production datasets are required for these tests.
+
+### Proposed persistence changes (item 4)
+
+All in `decosop-online.db`, added by the same idempotent upgrade in the app and the CLI. The names are proposed; the PR states the final ones.
+
+- **SOP record fields** (named in §6): `ConvertedHash`, `ReviewedHash`, `ReviewedPageVersion`, `ReviewedAt`, `ReviewedBy`, `ArchivedPath`, `ArchivedAt`, `ArchiveBatch`; the Not an SOP outcome; Incorporate/Decline evidence (Word hash looked at, profile, reason, time).
+- **Migration marker:** whether the migration is open or closed (go-live), when and by whom.
+- **Go-live membership:** which SOPs were published at go-live and which were named holdbacks.
+- **Archive batches and entries,** and the **archive inventory** (§8.4).
+- **Request keys** for retry-safe publish and batch commands.
+- **Index:** a unique source path for watched Word imports (upload provenance excluded).
+
+### 4.00 · Preview the migration import
+
+| Layer | Implementation and handoff |
+|---|---|
+| Query or Command | **Reuse** Query behaviour of the department importer dry run (§6.7). |
+| View / ViewModel | **None** CLI only. |
+| API, CLI or host contract | **Reuse** import-online with department path, --sop-root, --catalog-db, --db and --dry-run. Return intended scope and catalog match counts. |
+| Application service and access order | **Change** Validate scope and phase, enumerate allowed candidates, resolve catalog matches, report skipped paths and unmatched files. Do not invoke registration, conversion writes or schema upgrades in dry-run mode. |
+| Domain rule or aggregate | **Reuse** File inclusion and source identity rules read projected facts; aggregate: none. |
+| Infrastructure port, adapter and tables | **Reuse** CLI enumeration and read-only catalog/record lookup. A fresh target can be treated as empty without creating it. |
+| Tests | **Add** One selected department only; duplicate titles remain distinct paths; excluded archives omitted; dry run leaves input and output databases unchanged and does not create a new target. |
+
+### 4.01 · Import or refresh a migration Word source
+
+| Layer | Implementation and handoff |
+|---|---|
+| Query or Command | **Change** Command · ImportWordSop |
+| View / ViewModel | **None** No screen. Reuse the department CLI and its per-file report. |
+| API, CLI or host contract | **Change** import-online with the existing SOP root and catalog options. Input is one department or source beneath the configured root. Return imported, unchanged, refreshed, excluded, exception or refused per source. |
+| Application service and access order | **Change** Validate root, migration phase and catalog scope; snapshot source bytes once for hashing and conversion; under the write scope recheck phase, normalized source identity and expected page version. Never overwrite a newer working edit silently. |
+| Domain rule or aggregate | **Change** SopRecord retains original SourceHash. Same ConvertedHash preserves hand fixes and review. Changed unpublished source versions the same page, updates ConvertedHash, invalidates review and flags it. Official sources never overwrite HTML; forms stay excluded. |
+| Infrastructure port, adapter and tables | **Change** CLI converter and sanitiser → ImportWordSop → source catalog and page store. Use a unique non-null source-path index filtered to watched Word imports (including excluded forms; exclude upload provenance), existing NOCASE convention and one transaction for Pages, PageVersions and SopRecords. Preflight duplicates on old databases; report them without choosing a winner. App and CLI use the same idempotent upgrade. |
+| Tests | **Add** Two same-titled files with different paths both import; racing retries create one record and page; unchanged retry preserves edited HTML; changed source retains earlier version; duplicate upgrade stops without loss; fail after page creation leaves no orphan. |
+
+### 4.02 · Open Review imports and its working copy
+
+| Layer | Implementation and handoff |
+|---|---|
+| Query or Command | **Change** Query · GetReviewImports / working-copy detail |
+| View / ViewModel | **Change** Review imports VM shows source, converted page, status, review evidence and reason. Keep Word and HTML available side by side. |
+| API, CLI or host contract | **Change** In-process list/detail contracts keyed by section or SopId. No new HTTP endpoint. |
+| Application service and access order | **Change** Resolve selected SOP area and current record; load projected source/page facts; return eligible actions for migration or held-back items. A selected profile identifies a reviewer by convention only. |
+| Domain rule or aggregate | **Reuse** Shared state predicates read projected facts; aggregate: none. Reviewing a screen never marks a page reviewed. |
+| Infrastructure port, adapter and tables | **Change** ISopReader projections; batch page and catalog lookups through host adapters. Read SopRecords and Pages; no exception writes. |
+| Tests | **Add** Imported, Flagged and Reviewed show here; ordinary routes never open their working copy. Opening the screen twice changes neither review evidence nor versions. |
+
+### 4.03 · Save a reviewer's working-page correction
+
+| Layer | Implementation and handoff |
+|---|---|
+| Query or Command | **Change** Command · SaveSopPage |
+| View / ViewModel | **Change** Existing page editor VM carries the opened page version and refreshes the review badge after save. |
+| API, CLI or host contract | **Reuse** Existing LibraryPageWriter in-process save contract with expected version and content. |
+| Application service and access order | **Change** Resolve stored SOP identity and review route, validate editable state and expected version, sanitize and save via page port; invalidate Reviewed evidence in the same write scope. Notify only after commit. |
+| Domain rule or aggregate | **Change** Editing a Reviewed copy returns it to Flagged. Staff still read Word. Official edits continue to produce permanent history; retired and pre-pilot edits remain refused. |
+| Infrastructure port, adapter and tables | **Reuse** ISopUnitOfWork and ISopPageStore span Pages, PageVersions and SopRecords; reuse existing official-save path for live pages. |
+| Tests | **Add** Reviewed edit clears effective approval and preserves version history; stale editor cannot clear a newer review; forced failure preserves previous HTML and review state. |
+
+### 4.04 · Mark one SOP reviewed
+
+| Layer | Implementation and handoff |
+|---|---|
+| Query or Command | **Change** Command · MarkSopReviewed replaces pre-live Accept |
+| View / ViewModel | **Change** Review imports VM submits the displayed page version and Word revision reviewed. |
+| API, CLI or host contract | **Add** In-process (SopId, expectedPageVersion, expectedWordHash) → reviewed, stale, missing or source exception. |
+| Application service and access order | **Change** Validate review workflow and migration eligibility. Hash source outside write lock; reload record and page under write scope and compare the hash, ConvertedHash and page version. Persist review or source problem. |
+| Domain rule or aggregate | **Change** SopRecord sets ReviewedHash, ReviewedPageVersion, ReviewedAt and ReviewedBy. No official version is created; repeated matching review is idempotent. |
+| Infrastructure port, adapter and tables | **Change** Source hash adapter plus Sop write scope; read Pages; write SopRecords only. Never rewrite Word or page HTML. |
+| Tests | **Add** Matching evidence succeeds; change just Word or just HTML and review fails; same request twice creates no official version; staff still get Word. |
+
+### 4.05 · Mark reviewed by section
+
+| Layer | Implementation and handoff |
+|---|---|
+| Query or Command | **Change** Command · MarkSopsReviewedInSection |
+| View / ViewModel | **Change** Section review VM displays precise full section and eligible/flagged counts plus per-item outcomes. |
+| API, CLI or host contract | **Add** In-process (section identity, reviewed item/version manifest) → per-SOP results. |
+| Application service and access order | **Change** Resolve the intended area and section membership server-side. Reuse single-review rule per eligible item. Document per-item commits and returned skips; do not bulk-overwrite individual decisions. |
+| Domain rule or aggregate | **Reuse** Single-record review invariant. Skip Flagged SOPs and SOPs that fail the hash check; they are reviewed one by one (§6.1, §8.2). |
+| Infrastructure port, adapter and tables | **Reuse** Reader, source catalog and single-review write scope. No cross-section transaction or direct UI SQL. |
+| Tests | **Add** Identically named sections remain separate; changed source, stale page and flagged item are excluded; successful siblings stay reviewed; retry is safe. |
+
+### 4.06 · Classify a form as Not an SOP
+
+| Layer | Implementation and handoff |
+|---|---|
+| Query or Command | **Add** Command · MarkNotSop |
+| View / ViewModel | **Add** Review imports action with confirmation naming the original file. |
+| API, CLI or host contract | **Add** In-process (SopId, expected working version) → excluded or refusal. |
+| Application service and access order | **Add** Resolve the SOP and source; verify unpublished migration state and expected version. Retain source identity, hide working copy, record classification atomically. |
+| Domain rule or aggregate | **Change** SopRecord owns exclusion. File remains an ordinary editable Word file. A rerun never resurrects the import or puts the form in the archive. |
+| Infrastructure port, adapter and tables | **Change** SopRecords plus Pages soft deletion via shared write scope. File catalog is read-only. |
+| Tests | **Add** Form remains in browse/search and out of review, publication and archive; refusal for Official; failure after soft delete rolls back both changes. |
+
+
+### 4.07 · Read the official item during migration
+
+| Layer | Implementation and handoff |
+|---|---|
+| Query or Command | **Change** Query · Library destinations and section contents |
+| View / ViewModel | **Change** Reuse three columns and reading pane; extend the re-review note to Reviewed Word originals. |
+| API, CLI or host contract | **Reuse** Existing Library in-process section/destination queries and existing page/file URLs, including old bookmarks. |
+| Application service and access order | **Change** Project current standing through the Sop reader before composing rows. Apply the same rule in tree, search, lists, and direct links; explicit Review imports remains separate. |
+| Domain rule or aggregate | **Change** LibraryItemRules reads projected state. Reviewed still opens Word; Official opens HTML once; Not an SOP opens its file; Retired is hidden. Aggregate: none. |
+| Infrastructure port, adapter and tables | **Change** Batch SOP standings projection. Reuse existing Pages/File adapters; no query writes or per-row hash checks. |
+| Tests | **Add** Same SOP before review, after review and after publish opens Word, Word, HTML respectively from all entry points. Existing read-first, pre-pilot and retirement tests stay green. |
+
+### 4.08 · Read go/no-go readiness
+
+| Layer | Implementation and handoff |
+|---|---|
+| Query or Command | **Add** Query · GetMigrationReadiness |
+| View / ViewModel | **Add** Go/no-go VM displays candidates, evidence, exclusions, reasons and named holdbacks. |
+| API, CLI or host contract | **Add** In-process migration summary → versioned manifest and per-item projected findings. |
+| Application service and access order | **Add** Read migration phase and candidates, compare current source evidence and reviewed page versions, classify discrepancies. A preview of readiness cannot authorize a later publish. |
+| Domain rule or aggregate | **Reuse** Shared eligibility rules on projected facts; aggregate: none. Forms are excluded and missing files are visible blockers. |
+| Infrastructure port, adapter and tables | **Add** Sop read projection and source-check adapter; bounded/cancellable reads; capture observation time. No writes to exceptions or migration marker. |
+| Tests | **Add** Edited Word, edited HTML, form, missing file, eligible and retired controls produce expected categories; repeated query leaves all tables unchanged. |
+
+### 4.09 · Publish the migration at go-live
+
+| Layer | Implementation and handoff |
+|---|---|
+| Query or Command | **Add** Command · PublishReviewedSops |
+| View / ViewModel | **Add** Confirmation VM shows exact publication and holdback lists and requires explicit go/no-go decision. |
+| API, CLI or host contract | **Add** In-process (manifest identity, expected reviewed revisions, acknowledged holdback IDs, operation ID) → committed publication or changed readiness. |
+| Application service and access order | **Add** Check designated workflow, open migration, observed source hashes during the Word edit freeze; then in one write scope recheck phase, membership, review evidence and page versions. If new mismatches were not approved as holdbacks, return revised readiness without publishing. |
+| Domain rule or aggregate | **Change** Publish exact reviewed title/HTML as official version 1; preserve review and publish attribution separately. Close migration once. No reconversion. Named holdbacks remain Word-official. |
+| Infrastructure port, adapter and tables | **Add** Durable migration marker and publication membership; reuse SopRecords, SopOfficialVersions and Pages via shared connection. Source filesystem cannot participate in SQLite transaction; freeze and rechecks per §8.4. Notify after commit. |
+| Tests | **Add** Force failure after first snapshot: no official transitions or closed marker. Lost response/retry and concurrent publish yield one result; altered HTML or hash blocks unexpected partial switch. |
+
+### 4.10 · Publish a named held-back SOP later
+
+| Layer | Implementation and handoff |
+|---|---|
+| Query or Command | **Add** Command · PublishHeldBackSop |
+| View / ViewModel | **Add** Exceptions VM offers only the named item's review and publish actions. |
+| API, CLI or host contract | **Add** In-process (held-back SopId, expected reviewed evidence) → official or refusal. |
+| Application service and access order | **Add** Require closed migration, recorded holdback membership, individual review and fresh matching evidence. Reuse publication primitive without reopening global migration. |
+| Domain rule or aggregate | **Reuse** Single-SOP review and exact snapshot invariants. A form or unrelated new file cannot enter this path. |
+| Infrastructure port, adapter and tables | **Change** Existing review evidence, membership and Sop official-version writes in one write scope. |
+| Tests | **Add** Held-back source remains Word until single publish; wrong ID, stale hash or page refused; retry adds no second version. |
+
+### 4.11 · Read exceptions
+
+| Layer | Implementation and handoff |
+|---|---|
+| Query or Command | **Add** Query · GetSopExceptions |
+| View / ViewModel | **Add** Exceptions VM groups pre-live review problems and post-publish archive problems; show which copy is official. |
+| API, CLI or host contract | **Add** In-process filters and pagination → rows with reason, source, last check, status and available action. |
+| Application service and access order | **Add** Read by SOP area, phase and state; apply action rules to projected facts. Never clear or refresh exceptions just by listing them. |
+| Domain rule or aggregate | **Reuse** Sop state plus source-problem facts; aggregate: none. |
+| Infrastructure port, adapter and tables | **Add** ISopReader exception projection over SopRecords, publication holdbacks and archive evidence; file labels through catalog port. |
+| Tests | **Add** Unknown source, holdback and changed Official source appear distinctly; reading twice neither changes history nor reroutes Official to Word. |
+
+### 4.12 · Incorporate a post-publication Word change
+
+| Layer | Implementation and handoff |
+|---|---|
+| Query or Command | **Add** Command · IncorporateSourceChange |
+| View / ViewModel | **Add** Exceptions VM shows the Word revision and official page side by side and submits the reviewer's edited HTML. |
+| API, CLI or host contract | **Add** In-process (SopId, observed Word hash, expected official page version, edited content, operation ID). |
+| Application service and access order | **Add** Require unresolved Official source exception; rehash and verify observed bytes, validate page concurrency, save sanitized edit and resolution together. Reject stale source/page evidence. |
+| Domain rule or aggregate | **Change** Record a real official edit and the exact reviewed Word hash, chosen profile and outcome. Keep import provenance and original go-live review. |
+| Infrastructure port, adapter and tables | **Add** Resolution evidence owned by Sop; reuse page/version transaction and immutable SopOfficialVersions. No write to Word. |
+| Tests | **Add** New official version matches reviewer edit; archive check now matches reconciled bytes; later Word edit blocks again. Forced resolution-write failure rolls back page edit. |
+
+### 4.13 · Decline a post-publication Word change
+
+| Layer | Implementation and handoff |
+|---|---|
+| Query or Command | **Add** Command · DeclineSourceChange |
+| View / ViewModel | **Add** Require a reason in the exceptions VM; display which revision was declined. |
+| API, CLI or host contract | **Add** In-process (SopId, observed Word hash, expected page revision, reason, operation ID). |
+| Application service and access order | **Add** Resolve Official exception, require reason, compare current source and page evidence, commit decision and clear resolved exception. |
+| Domain rule or aggregate | **Change** Record reviewed hash, profile, reason and time. Declining leaves HTML and official-version count unchanged. |
+| Infrastructure port, adapter and tables | **Add** Sop resolution evidence in same transaction as exception update; no page write. |
+| Tests | **Add** Empty reason and stale source refused; successful retry records one decision; changed source after decline is caught at next prepare. |
+
+### 4.14 · Read changes since switching; export Excel
+
+| Layer | Implementation and handoff |
+|---|---|
+| Query or Command | **Add** Query · GetChangesSinceSwitch |
+| View / ViewModel | **Add** Report VM with filters and export of the same selection. |
+| API, CLI or host contract | **Add** In-process filter/sort → report DTOs; Excel download uses the same projection, stable order and literal cell values, written with the NPOI package already referenced (no new package). |
+| Application service and access order | **Add** Scope to SOPs, join current/retired facts and official history; classify edited, new and retired including Binder-only version 1. Preserve unknown historical authors. |
+| Domain rule or aggregate | **Reuse** Origin, retirement and official version facts; aggregate: none. |
+| Infrastructure port, adapter and tables | **Add** Project SopRecords, SopOfficialVersions and archive inventory; read section metadata via Pages adapter, format XLSX in host/infrastructure. |
+| Tests | **Add** Screen/export parity, edited/restored item, retired item, Binder-only v1, unknown author and formula-like title; no writes. |
+
+
+### 4.15 · Prepare an archive batch
+
+| Layer | Implementation and handoff |
+|---|---|
+| Query or Command | **Add** Command · PrepareArchiveBatch |
+| View / ViewModel | **Add** Archive VM selects department and lists eligible, skipped and failed checks. |
+| API, CLI or host contract | **Add** In-process (department identity, candidate IDs, request key) → durable batch ID, manifest and exceptions. |
+| Application service and access order | **Add** Require published migration items, configured archive policy, eligible status and unarchived membership; hash again. Persist a bounded batch and exceptions in SQLite. No remote move. |
+| Domain rule or aggregate | **Change** Batch contains at most 40 verified Word SOP originals; exclude forms, holdbacks, duplicate batch claims and changed files. SOP remains Binder-official if preparation fails. |
+| Infrastructure port, adapter and tables | **Add** Batch and entry store, normalized relative paths and expected reviewed/reconciled hash. Use unique active membership and idempotency key. Read File through its port. |
+| Tests | **Add** 41 candidates produce at most 40 entries; same request reuses batch; stale bytes excluded and reported; no filesystem mutations or partial batch after injected failure. |
+
+### 4.16 · Read batch manifest, CSV and archive inventory
+
+| Layer | Implementation and handoff |
+|---|---|
+| Query or Command | **Add** Query · GetArchiveBatch / inventory projection |
+| View / ViewModel | **Add** Archive VM shows pending/verified rows and evidence. CSV exports only selected manifest. |
+| API, CLI or host contract | **Add** In-process batch ID or inventory filter → manifest/inventory DTOs and safe CSV download. |
+| Application service and access order | **Add** Validate selected batch, return stored paths, expected hash, outcome, verifier and time. No filesystem scan, move or confirmation on read. |
+| Domain rule or aggregate | **Reuse** Batch/evidence projections; aggregate: none. |
+| Infrastructure port, adapter and tables | **Add** Read-only projection over batch entries and archive inventory; CSV uses literal, escaped fields and same row order. |
+| Tests | **Add** Export exactly prepared membership, never neighboring forms; partial confirmations reflected; opening/exporting never changes archived counts. |
+
+### 4.17 · Confirm an archive batch after the manual move
+
+| Layer | Implementation and handoff |
+|---|---|
+| Query or Command | **Add** Command · ConfirmArchiveBatch |
+| View / ViewModel | **Add** Verification VM records destination and evidence per item. Show pending or failed rows on partial batches. |
+| API, CLI or host contract | **Add** In-process (batch ID, item IDs, destination and verification evidence, operation key) → verified and outstanding items. |
+| Application service and access order | **Add** Require prepared membership; validate archive root and relative destination, source gone and sync quiet. Verify destination hash if accessible; otherwise use only the verification method Jennifer approves under §10. No claim of machine verification from profile confirmation. |
+| Domain rule or aggregate | **Change** Only verified entries get ArchivedPath, ArchivedAt and ArchiveBatch. Keep official page unchanged. Reject contradictory evidence and never count a retry twice. |
+| Infrastructure port, adapter and tables | **Add** Archive verification adapter and inventory record in same transaction as each confirmed item's SOP update. OneDrive web move is an operator action outside the transaction. |
+| Tests | **Add** Wrong hash, unexpected path, source still present, no evidence and partial batch never mark those items archived. Retry after DB failure records existing verified move exactly once. |
+
+### 4.18 · Create and verify a scheduled Binder backup
+
+| Layer | Implementation and handoff |
+|---|---|
+| Query or Command | **Add** Command · RunVerifiedBinderBackup |
+| View / ViewModel | **None** Scheduled host operation; expose outcome in operational logs without document contents. |
+| API, CLI or host contract | **Add** Internal scheduled invocation with configured destination, retention and clock; no public API or staff-file action. |
+| Application service and access order | **Add** Validate backup destination, available space and single active run; copy online SQLite database to staging, verify on isolated copy, finalize then prune only older verified backups. Report failure. |
+| Domain rule or aggregate | **None** Operational capability; no SOP aggregate. Success requires a recoverable Binder snapshot. |
+| Infrastructure port, adapter and tables | **Add** SQLite online backup adapter for decosop-online.db; integrity check plus page/history probes, safe cleanup of own staging file only; preserve last known good. Exclude watched roots and existing office backup folder per §8.1. |
+| Tests | **Add** Live WAL data survives; overlap, full disk, corrupt copy and failed verification preserve last good backup. Restore isolated instance and open an edited SOP and retained history. |
+
+### 5.01 · Convert an uploaded Word document for preview
+
+| Layer | Implementation and handoff |
+|---|---|
+| Query or Command | **Add** Command · PreviewWordUpload (temporary conversion only) |
+| View / ViewModel | **Add** SOP import form and VM choose section, title and .doc/.docx, then show sanitized conversion. |
+| API, CLI or host contract | **Add** Browser upload → bounded server stream → temporary preview handle, fingerprint and warnings. No watched-root CLI import. |
+| Application service and access order | **Add** Check go-live and SOP area first, validate bounded input and converter support, hash the bytes actually converted, sanitize output before display. Associate the handle with this editing session. |
+| Domain rule or aggregate | **None** No official aggregate yet. Previewing an upload never publishes or creates a catalog file. |
+| Infrastructure port, adapter and tables | **Reuse** Host Word converter and sanitizer; add short-lived staging and expiry/cleanup on cancellation or failure. No permanent Word bytes or synced-folder write. |
+| Tests | **Add** Valid conversion previews recognizable text/table; malformed or oversized input fails cleanly; cancelling or closing leaves no official page and temporary bytes expire. |
+
+### 5.02 · Save a previewed or edited upload as an official SOP
+
+| Layer | Implementation and handoff |
+|---|---|
+| Query or Command | **Change** Command · CreateBinderSop with upload provenance |
+| View / ViewModel | **Change** Preview/editor VM submits the exact displayed or explicitly edited title/HTML to chosen section. |
+| API, CLI or host contract | **Change** In-process create request carries session-bound preview handle, target section and retry key. Return page ID and official version. |
+| Application service and access order | **Change** Resolve preview and valid SOP section/phase; sanitize edited content, validate title, create via existing official write path. Consume temporary handle after commit; retries return original result. |
+| Domain rule or aggregate | **Reuse** Binder-only creation is official from first save and appears as New in Binder. Store SourceHash and upload:<file name> in SourceRelativePath with no catalog ID, per §6.8. Exclude these rows from watched-source uniqueness and migration lookup: two authors can upload different documents with the same filename. |
+| Infrastructure port, adapter and tables | **Change** Shared Sop/Pages write transaction for page, record, provenance and official version 1. No File row or archive move. |
+| Tests | **Add** Preview→save and preview→edit→save preserve intended content; wrong-session and expired handles refused; double click and simulated failure cannot leave duplicate/orphan SOPs. |
+
+### 6.01 · Run scheduled file sync without automatic resync
+
+| Layer | Implementation and handoff |
+|---|---|
+| Query or Command | **Change** Command · generated scheduled rclone invocation |
+| View / ViewModel | **None** Operator reads task log; no Library view. |
+| API, CLI or host contract | **Change** Existing Configure-DecoSOP-Sync.ps1 generated task: keep configured roots and normal bisync; return nonzero and report failures. Never retry with --resync automatically. |
+| Application service and access order | **None** No Application service or SOP access model. Installer owns generated script; deploying it to the running task is a separate approved operator action. |
+| Domain rule or aggregate | **None** Operational command. Does not decide SOP classification, publishing or archive membership. |
+| Infrastructure port, adapter and tables | **Change** Script generator and logging. Reuse OneDrive/rclone integration, preserve deletion protections. No database writes by this operation. |
+| Tests | **Add** Stub executable fails: logs nonzero and exactly one normal invocation, no resync. Success control and existing-task rehearsal with safe sample data. Verify actual task before archive. |
+
+### Delivery work without a product use case
+
+- **Item 4 · ImageSharp advisory.** Dependency remediation has no View, command, domain aggregate or table. First trace which package brings ImageSharp in and which version the published app actually contains. The goal is that the affected version is no longer in the published output; choose the remedy (a newer NPOI or another fix) from that evidence. Test real image previews and Word imports with images, and record the before and after versions in the PR.
+- **Item 4 · Recovery rehearsal.** Restore a verified Binder backup to a separate instance and open an edited page, its initial official snapshot and its history. Separately recover an archived Word original using the chosen archive backup. A OneDrive copy alone is not evidence of server backup coverage.
+- **Item 7 · Module moves.** No new use cases. Move Pages, File and Search separately behind the existing ports. Preserve contracts, routes, IDs, schemas and no-carry-over behavior. Re-run module dependency tests, the §7.4 behavior baseline, installer/upgrade smoke tests and CI for each move.
+- **Decisions before the live run.** Record the named reviewer, final go/no-go decision and any named holdbacks, archive root, permitted verification method and backup coverage. The 40-item cap is a plan limit, not proof of rclone safety; confirm the deployed task, deletion threshold semantics and actual planned delta. No live task update or archive move belongs inside a handler.
