@@ -67,6 +67,9 @@ public interface ISopRepository
     Task<IReadOnlySet<int>> GetBatchedSopIdsAsync(IReadOnlyCollection<int> sopIds, CancellationToken ct = default);
 
     Task AddBatchAsync(ArchiveBatch batch, CancellationToken ct = default);
+
+    /// <summary>Writes changes to a tracked batch and its entries.</summary>
+    Task UpdateBatchAsync(ArchiveBatch batch, CancellationToken ct = default);
 }
 
 /// <summary>Reads for queries; no transaction.</summary>

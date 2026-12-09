@@ -247,5 +247,7 @@ internal sealed class FakeSopWorld : ISopUnitOfWork, ISopReader, ISopPageDirecto
             _w.Batches.Add(batch);
             return Task.CompletedTask;
         }
+
+        public Task UpdateBatchAsync(ArchiveBatch batch, CancellationToken ct = default) => Task.CompletedTask;
     }
 }

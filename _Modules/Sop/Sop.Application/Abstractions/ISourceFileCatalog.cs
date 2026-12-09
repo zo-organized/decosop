@@ -24,6 +24,13 @@ public interface ISourceFileCatalog
 /// </summary>
 public interface IArchiveLocations
 {
+    /// <summary>
+    /// Whether a person may confirm a move the server cannot check (the archive folder cannot be
+    /// read). Off unless Jennifer approves that method (§10 item 5); then such a move is recorded
+    /// as confirmed by that profile, never as machine-verified.
+    /// </summary>
+    bool PersonMayConfirm { get; }
+
     /// <summary>True while the Word original is still at its place under the SOP root (it has not been moved yet).</summary>
     Task<bool> SourceStillPresentAsync(string sourceRelativePath, CancellationToken ct = default);
 

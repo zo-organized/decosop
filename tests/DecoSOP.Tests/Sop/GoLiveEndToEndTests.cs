@@ -133,6 +133,32 @@ public sealed class GoLiveEndToEndTests : IDisposable
         Assert.Equal(MigrationOutcome.HeldBack, (await _b.Reader.GetMigrationMembersAsync()).Single(m => m.SopId == heldSop.SopId).Outcome);
     }
 
+    [Fact]
+    public async Task NotAnSop_RemovesTheWorkingCopy_AndTheFormReadsAsAnOrdinaryWordFileEverywhere()
+    {
+        const string formPath = "Surgery/Sign-in form.docx";
+        await WriteWordAsync(formPath, "Name", "Date");
+        await _b.SyncAsync();
+        Assert.Equal(0, await RunImporterAsync());
+        var fileId = (await _b.CatalogFileAsync(formPath)).Id;
+        var sop = (await _b.Reader.GetBySourcePathAsync(formPath))!;
+        var page = await _b.PageAsync(sop.PageId);
+
+        var r = await _b.NotSop.HandleAsync(new global::Sop.Application.Commands.MarkNotSop.MarkNotSopCommand(sop.SopId, page.Version, "Rev"));
+
+        Assert.True(r.Succeeded, r.Message);
+        Assert.Equal(SopState.NotSop, (await _b.Reader.GetByIdAsync(sop.SopId))!.State);
+        Assert.Equal(0, await _b.CountAsync("Pages", "DeletedAt IS NULL"));
+        var row = (await Contents()).Items.Single(i => i.Title == "Sign-in form");
+        Assert.Equal((LibraryItemType.WordFile, $"/sops/{fileId}"), (row.Type, _b.Links.Href(row.Destination)));
+        var links = await _b.HitLinks.ForAsync([new SearchHit(SearchDb.ModuleOnlineSop, sop.PageId, "", "", "", "", "", 0)]);
+        Assert.All(links.Values, href => Assert.Equal($"/sops/{fileId}", href));   // an old link to the page opens the form
+
+        Assert.Equal(0, await RunImporterAsync());   // re-running the importer leaves it alone
+        Assert.Equal(SopState.NotSop, (await _b.Reader.GetByIdAsync(sop.SopId))!.State);
+        Assert.Equal(0, await _b.CountAsync("Pages", "DeletedAt IS NULL"));
+    }
+
     private Task<SectionContents> Contents()
         => _b.SectionContents.HandleAsync(new GetSectionContentsQuery(new SectionKey(LibraryArea.Sops, Surgery)));
 

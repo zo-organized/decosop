@@ -82,6 +82,8 @@ internal sealed class SopRepository(SopDbContext db) : ISopRepository
         db.ArchiveBatches.Add(batch);
         await db.SaveChangesAsync(ct);
     }
+
+    public Task UpdateBatchAsync(ArchiveBatch batch, CancellationToken ct = default) => db.SaveChangesAsync(ct);
 }
 
 /// <summary>Reads for queries, each on its own short-lived context.</summary>

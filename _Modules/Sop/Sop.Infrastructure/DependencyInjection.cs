@@ -4,7 +4,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Sop.Application;
 using Sop.Application.Abstractions;
+using Sop.Application.Commands.ConfirmArchiveBatch;
 using Sop.Application.Commands.CreateBinderSop;
+using Sop.Application.Commands.DeclineSourceChange;
+using Sop.Application.Commands.IncorporateSourceChange;
+using Sop.Application.Commands.PrepareArchiveBatch;
 using Sop.Application.Commands.FlagImportedSop;
 using Sop.Application.Commands.ImportWordSop;
 using Sop.Application.Commands.MarkNotSop;
@@ -17,7 +21,13 @@ using Sop.Application.Commands.RestoreSopVersion;
 using Sop.Application.Commands.RetireSop;
 using Sop.Application.Commands.SaveSopPage;
 using Sop.Application.Queries;
+using Sop.Application.Queries.GetArchiveBatch;
+using Sop.Application.Queries.GetArchiveOverview;
+using Sop.Application.Queries.GetChangesSinceSwitch;
+using Sop.Application.Queries.GetMigrationReadiness;
 using Sop.Application.Queries.GetOfficialCopies;
+using Sop.Application.Queries.GetSopExceptions;
+using Sop.Application.Queries.GetWordRevision;
 using Sop.Application.Queries.GetOfficialVersion;
 using Sop.Application.Queries.GetOfficialVersions;
 using Sop.Application.Queries.GetReviewImports;
@@ -33,7 +43,7 @@ public static class DependencyInjection
     /// <summary>
     /// Registers the Sop module: its database access and every command and query handler.
     /// The host must also register the ports this module asks for — <see cref="ISopPageStoreFactory"/>,
-    /// <see cref="ISopPageDirectory"/>, <see cref="ISourceFileCatalog"/> and <see cref="ISopNotifier"/>.
+    /// <see cref="ISopPageDirectory"/>, <see cref="ISourceFileCatalog"/>, <see cref="IArchiveLocations"/> and <see cref="ISopNotifier"/>.
     /// </summary>
     public static IServiceCollection AddSopModule(this IServiceCollection services, string binderConnectionString)
     {
@@ -55,6 +65,10 @@ public static class DependencyInjection
         services.AddScoped<ICommandHandler<FlagImportedSopCommand, SopResult>, FlagImportedSopCommandHandler>();
         services.AddScoped<ICommandHandler<ImportWordSopCommand, SopResult>, ImportWordSopCommandHandler>();
         services.AddScoped<ICommandHandler<RecheckWordSourceCommand, WordSourceRecheck>, RecheckWordSourceCommandHandler>();
+        services.AddScoped<ICommandHandler<IncorporateSourceChangeCommand, SopResult>, IncorporateSourceChangeCommandHandler>();
+        services.AddScoped<ICommandHandler<DeclineSourceChangeCommand, SopResult>, DeclineSourceChangeCommandHandler>();
+        services.AddScoped<ICommandHandler<PrepareArchiveBatchCommand, PrepareArchiveResult>, PrepareArchiveBatchCommandHandler>();
+        services.AddScoped<ICommandHandler<ConfirmArchiveBatchCommand, ConfirmArchiveResult>, ConfirmArchiveBatchCommandHandler>();
 
         services.AddScoped<IQueryHandler<GetSopsForPagesQuery, IReadOnlyDictionary<int, SopInfo>>, GetSopsForPagesQueryHandler>();
         services.AddScoped<IQueryHandler<GetOfficialCopiesQuery, IReadOnlyDictionary<int, OfficialCopy>>, GetOfficialCopiesQueryHandler>();
@@ -63,6 +77,12 @@ public static class DependencyInjection
         services.AddScoped<IQueryHandler<GetReviewImportsQuery, ReviewImports>, GetReviewImportsQueryHandler>();
         services.AddScoped<IQueryHandler<GetOfficialVersionsQuery, IReadOnlyList<OfficialVersionInfo>>, GetOfficialVersionsQueryHandler>();
         services.AddScoped<IQueryHandler<GetOfficialVersionQuery, OfficialVersionContent?>, GetOfficialVersionQueryHandler>();
+        services.AddScoped<IQueryHandler<GetMigrationReadinessQuery, MigrationReadiness>, GetMigrationReadinessQueryHandler>();
+        services.AddScoped<IQueryHandler<GetSopExceptionsQuery, IReadOnlyList<SopExceptionRow>>, GetSopExceptionsQueryHandler>();
+        services.AddScoped<IQueryHandler<GetChangesSinceSwitchQuery, ChangesSinceSwitch>, GetChangesSinceSwitchQueryHandler>();
+        services.AddScoped<IQueryHandler<GetArchiveOverviewQuery, ArchiveOverview>, GetArchiveOverviewQueryHandler>();
+        services.AddScoped<IQueryHandler<GetArchiveBatchQuery, ArchiveManifest?>, GetArchiveBatchQueryHandler>();
+        services.AddScoped<IQueryHandler<GetWordRevisionQuery, WordRevision?>, GetWordRevisionQueryHandler>();
         return services;
     }
 

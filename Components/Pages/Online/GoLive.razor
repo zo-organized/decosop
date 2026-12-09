@@ -1,0 +1,82 @@
+@page "/go-live"
+@using DecoSOP.Components.SopWorkflow
+@using Sop.Application.Queries.GetMigrationReadiness
+@inject GoLiveViewModel Vm
+@inject IJSRuntime JS
+
+<PageTitle>Go/no-go - DecoLibrary</PageTitle>
+
+@* The go/no-go decision and Publish (spec §6.1). Every decision is made by GoLiveViewModel. *@
+<div class="home-container">
+    <h1 class="h4">Go/no-go</h1>
+
+    @if (Vm.Message is not null)
+    {
+        <div class="alert alert-info py-2" role="status">@Vm.Message</div>
+    }
+    @if (Vm.Problems.Count > 0)
+    {
+        <ul class="small text-danger">
+            @foreach (var p in Vm.Problems) { <li>SOP @p.SopId: @p.Reason</li> }
+        </ul>
+    }
+
+    @if (Vm.Readiness is not { } r)
+    {
+        <p class="text-muted">Checking every Word file against its review…</p>
+    }
+    else if (r.MigrationClosed)
+    {
+        <p>Go-live happened on @r.MigrationClosedAt!.Value.ToLocalTime().ToString("MMMM d, yyyy 'at' h:mm tt"). @r.OfficialCount SOP(s) are official.</p>
+        @if (r.Rows.Count > 0)
+        {
+            <p class="small text-muted">Still held back (staff read their Word files): review each in <a href="/review-imports">Review imports</a>, then publish it on its own.</p>
+            <ul class="small">@foreach (var row in r.Rows) { <li>@row.Title — @row.SourceRelativePath</li> }</ul>
+        }
+    }
+    else
+    {
+        <p class="small text-muted">
+            Checked @r.ObservedAt.ToLocalTime().ToString("h:mm tt"). Ready: @r.ReadyCount of @r.Rows.Count.
+            Not part of the switch: @r.NotSopCount marked Not an SOP, @r.RetiredCount retired.
+            Keep the Word SOPs frozen until Publish is done. This check does not publish anything; Publish checks everything again.
+        </p>
+        <table class="table table-sm">
+            <thead><tr><th>SOP</th><th>Section</th><th>Status</th><th>Reviewed</th><th>Hold back</th></tr></thead>
+            <tbody>
+                @foreach (var row in r.Rows)
+                {
+                    <tr class="@(row.IsReady ? "" : "table-warning")">
+                        <td>@row.Title<div class="small text-muted">@row.SourceRelativePath</div></td>
+                        <td class="small">@row.Section</td>
+                        <td class="small">@GoLiveViewModel.CategoryLabel(row.Category)@(row.Reason is null || row.IsReady ? "" : $": {row.Reason}")</td>
+                        <td class="small">@(row.ReviewedBy is null ? "" : $"{row.ReviewedBy}, {row.ReviewedAt?.ToLocalTime():MMM d}")</td>
+                        <td>
+                            <input type="checkbox" class="form-check-input" checked="@Vm.IsHeldBack(row)" disabled="@(!row.IsReady)"
+                                   aria-label="Hold back @row.Title" @onchange="e => Vm.SetHeldBack(row, (bool)e.Value!)" />
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <h2 class="h6">Decision</h2>
+        <p class="small">Publish: <strong>@Vm.ToPublish.Count</strong>. Hold back (Word stays official): <strong>@Vm.HeldBack.Count</strong>.</p>
+        <div class="form-check mb-2">
+            <input id="confirm-go" type="checkbox" class="form-check-input" @bind="Vm.Confirmed" />
+            <label for="confirm-go" class="form-check-label small">I have checked both lists, and the Word SOPs are frozen.</label>
+        </div>
+        <button class="btn btn-primary" disabled="@(!Vm.CanPublish)" @onclick="PublishAsync">Publish</button>
+        <button class="btn btn-outline-secondary ms-2" disabled="@Vm.Busy" @onclick="Vm.LoadAsync">Check again</button>
+    }
+</div>
+
+@code {
+    protected override Task OnInitializedAsync() => Vm.LoadAsync();
+
+    private async Task PublishAsync()
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", Vm.ConfirmQuestion)) return;
+        await Vm.PublishAsync();
+    }
+}

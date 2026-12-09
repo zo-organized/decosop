@@ -1,0 +1,69 @@
+@page "/sop-archive/{BatchId:int}"
+@using DecoSOP.Components.SopWorkflow
+@using Sop.Domain
+@inject ArchiveViewModel Vm
+
+<PageTitle>Archive batch - DecoLibrary</PageTitle>
+
+<div class="home-container">
+    <p><a href="/sop-archive">All batches</a></p>
+    @if (Vm.Manifest is not { } m)
+    {
+        <p class="text-muted">Loading…</p>
+    }
+    else
+    {
+        <h1 class="h4">Batch @m.BatchId — @m.Department</h1>
+        <p class="small text-muted">
+            Prepared @m.PreparedAt.ToLocalTime().ToString("MMM d, yyyy") by @(m.PreparedBy ?? "unknown").
+            <a href="@ArchiveViewModel.CsvHref(m.BatchId)" download>Download the list (CSV)</a>.
+            Move exactly these files to the archive in OneDrive, wait for the sync, then record where each went.
+        </p>
+        @if (Vm.Message is not null) { <div class="alert alert-info py-2" role="status">@Vm.Message</div> }
+        <table class="table table-sm">
+            <thead><tr><th>SOP</th><th>Word original</th><th>Status</th><th>Place in the archive</th><th>Confirm by hand</th></tr></thead>
+            <tbody>
+                @foreach (var r in m.Rows)
+                {
+                    <tr>
+                        <td class="small">@r.Title</td>
+                        <td class="small">@r.SourceRelativePath</td>
+                        <td class="small">
+                            @(r.Status == ArchiveEntryStatus.Verified ? $"Verified ({r.Verification}) {r.VerifiedAt?.ToLocalTime():MMM d}" : "Pending")
+                            @if (Vm.Outcomes.TryGetValue(r.ArchiveEntryId, out var why)) { <div class="text-danger">@why</div> }
+                        </td>
+                        <td>
+                            @if (r.Status == ArchiveEntryStatus.Verified)
+                            {
+                                <span class="small">@r.ArchivedPath</span>
+                            }
+                            else
+                            {
+                                <input class="form-control form-control-sm" value="@Vm.Destinations.GetValueOrDefault(r.ArchiveEntryId)"
+                                       aria-label="Place in the archive for @r.SourceRelativePath"
+                                       @onchange="e => Vm.Destinations[r.ArchiveEntryId] = e.Value as string ?? string.Empty" />
+                            }
+                        </td>
+                        <td>
+                            @if (r.Status == ArchiveEntryStatus.Pending)
+                            {
+                                <input type="checkbox" class="form-check-input" aria-label="I moved @r.SourceRelativePath myself"
+                                       @onchange="e => { if ((bool)e.Value!) Vm.PersonConfirms.Add(r.ArchiveEntryId); else Vm.PersonConfirms.Remove(r.ArchiveEntryId); }" />
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        @if (!m.IsComplete)
+        {
+            <button class="btn btn-primary" disabled="@Vm.Busy" @onclick="Vm.ConfirmAsync">Record the moves</button>
+            <p class="small text-muted mt-2">A move is verified only when the file is gone from the synced SOP folder and the archive copy is the same file. "Confirm by hand" counts only where it is allowed and the server cannot read the archive.</p>
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public int BatchId { get; set; }
+    protected override Task OnParametersSetAsync() => Vm.LoadBatchAsync(BatchId);
+}
