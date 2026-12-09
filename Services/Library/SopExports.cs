@@ -77,7 +77,6 @@ public static class SopExports
                 r.ArchivedPath ?? "", r.Verification switch
                 {
                     Sop.Domain.ArchiveVerification.HashMatched => "Hash matched",
-                    Sop.Domain.ArchiveVerification.ConfirmedByProfile => "Confirmed by a person",
                     _ => "",
                 },
                 Local(r.VerifiedAt), r.VerifiedBy ?? "",

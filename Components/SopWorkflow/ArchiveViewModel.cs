@@ -30,7 +30,6 @@ public sealed class ArchiveViewModel(
 
     /// <summary>Where the person says each pending file went, by entry; defaults to its path under the SOP root.</summary>
     public Dictionary<int, string> Destinations { get; } = [];
-    public HashSet<int> PersonConfirms { get; } = [];
     public Dictionary<int, string> Outcomes { get; } = [];
 
     public async Task LoadAsync() => Overview = await overview.HandleAsync(new GetArchiveOverviewQuery());
@@ -66,7 +65,7 @@ public sealed class ArchiveViewModel(
         try
         {
             var moves = Manifest.Rows.Where(r => r.Status == ArchiveEntryStatus.Pending && !string.IsNullOrWhiteSpace(Destinations.GetValueOrDefault(r.ArchiveEntryId)))
-                .Select(r => new ArchiveMove(r.ArchiveEntryId, Destinations[r.ArchiveEntryId], PersonConfirms.Contains(r.ArchiveEntryId)))
+                .Select(r => new ArchiveMove(r.ArchiveEntryId, Destinations[r.ArchiveEntryId]))
                 .ToList();
             var result = await confirm.HandleAsync(new ConfirmArchiveBatchCommand(Manifest.BatchId, moves, await profile.SavedByAsync()));
             Outcomes.Clear();

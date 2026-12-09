@@ -19,25 +19,30 @@ public interface ISourceFileCatalog
     Task<SourceFileHash> HashAsync(int catalogId, CancellationToken ct = default);
 }
 
+/// <summary>Whether a Word original is still in the synced SOP folder.</summary>
+public enum SourcePresence
+{
+    Present,
+
+    /// <summary>The folder could be read and the file is not there.</summary>
+    Absent,
+
+    /// <summary>The synced folder could not be read: nothing is known, so the file is never taken as gone.</summary>
+    Unreadable,
+}
+
 /// <summary>
-/// What the server can see of an archive move (§8.4, §10 item 5). It never moves anything.
+/// What the server can see of an archive move (§8.4, Jennifer's §10 item 5 decision: hash-only, no
+/// manual override). It never moves anything.
 /// </summary>
 public interface IArchiveLocations
 {
-    /// <summary>
-    /// Whether a person may confirm a move the server cannot check (the archive folder cannot be
-    /// read). Off unless Jennifer approves that method (§10 item 5); then such a move is recorded
-    /// as confirmed by that profile, never as machine-verified.
-    /// </summary>
-    bool PersonMayConfirm { get; }
-
-    /// <summary>True while the Word original is still at its place under the SOP root (it has not been moved yet).</summary>
-    Task<bool> SourceStillPresentAsync(string sourceRelativePath, CancellationToken ct = default);
+    /// <summary>Whether the Word original is still at its place under the SOP root.</summary>
+    Task<SourcePresence> SourcePresenceAsync(string sourceRelativePath, CancellationToken ct = default);
 
     /// <summary>
     /// The file's hash in the archive folder, or null when the server cannot read the archive (no
-    /// archive folder configured, or not reachable): then the move is confirmed by a person.
-    /// Refuses a path that leaves the archive folder.
+    /// archive folder configured, or not reachable). Refuses a path that leaves the archive folder.
     /// </summary>
     Task<SourceFileHash?> HashInArchiveAsync(string archivedRelativePath, CancellationToken ct = default);
 }

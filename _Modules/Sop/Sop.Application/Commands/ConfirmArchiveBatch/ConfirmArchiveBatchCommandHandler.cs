@@ -19,7 +19,7 @@ public sealed class ConfirmArchiveBatchCommandHandler(
         foreach (var move in command.Moves)
         {
             var entry = batch.Entries.FirstOrDefault(e => e.ArchiveEntryId == move.ArchiveEntryId);
-            var (how, reason) = entry is null ? (null, "That file is not in this batch.") : await CheckAsync(entry, move, command.ConfirmedBy, ct);
+            var (how, reason) = entry is null ? (null, "That file is not in this batch.") : await CheckAsync(entry, move, ct);
             if (how is { } verified) evidence[move.ArchiveEntryId] = (Normalize(move.ArchivedRelativePath), verified);
             outcomes[move.ArchiveEntryId] = new(move.ArchiveEntryId, how is not null, reason);
         }
@@ -39,6 +39,13 @@ public sealed class ConfirmArchiveBatchCommandHandler(
                     outcomes[entryId] = new(entryId, false, "This SOP is no longer an official SOP waiting for its Word original to be archived.");
                     continue;
                 }
+                // The fingerprint archived against must still be the SOP's reviewed or reconciled one,
+                // with no Word change waiting for a decision.
+                if (sop.Exception == SourceProblem.Changed || !SopRecord.SameHash(sop.ArchiveCheckHash, entry.ExpectedHash))
+                {
+                    outcomes[entryId] = new(entryId, false, "The Word file changed after go-live: incorporate or decline the change, then prepare a new batch.");
+                    continue;
+                }
                 entry.Verify(path, how, now, command.ConfirmedBy);
                 sop.Archived(path, now, tracked.ArchiveBatchId);
                 await scope.Sops.UpdateAsync(sop, ct);
@@ -49,7 +56,7 @@ public sealed class ConfirmArchiveBatchCommandHandler(
         return new(command.Moves.Select(m => outcomes[m.ArchiveEntryId]).ToList());
     }
 
-    private async Task<(ArchiveVerification?, string?)> CheckAsync(ArchiveEntry entry, ArchiveMove move, string? by, CancellationToken ct)
+    private async Task<(ArchiveVerification?, string?)> CheckAsync(ArchiveEntry entry, ArchiveMove move, CancellationToken ct)
     {
         var path = Normalize(move.ArchivedRelativePath);
         if (entry.Status == ArchiveEntryStatus.Verified)
@@ -60,28 +67,26 @@ public sealed class ConfirmArchiveBatchCommandHandler(
             return (null, "Give the place in the archive folder, for example Surgery/Sterilization.docx.");
         if (!string.Equals(Path.GetExtension(path), Path.GetExtension(entry.SourceRelativePath), StringComparison.OrdinalIgnoreCase))
             return (null, "That is not the same kind of file as the Word original.");
-        if (await archive.SourceStillPresentAsync(entry.SourceRelativePath, ct))
-            return (null, "The Word file is still in the synced SOP folder: move it first, and wait for the sync.");
+
+        switch (await archive.SourcePresenceAsync(entry.SourceRelativePath, ct))
+        {
+            case SourcePresence.Present:
+                return (null, "The Word file is still in the synced SOP folder: move it first, and wait for the sync.");
+            case SourcePresence.Unreadable:
+                return (null, "The synced SOP folder cannot be read, so it is not known whether the Word file is gone. Try again later.");
+        }
 
         SourceFileHash? copy;
         try { copy = await archive.HashInArchiveAsync(path, ct); }
         catch (ArgumentException) { return (null, "That place is outside the archive folder."); }
 
-        switch (copy?.Status)
+        return copy?.Status switch
         {
-            case SourceFileStatus.Found when SopRecord.SameHash(copy.Sha256, entry.ExpectedHash):
-                return (ArchiveVerification.HashMatched, null);
-            case SourceFileStatus.Found:
-                return (null, "The file in the archive is not the Word original that was checked for this batch.");
-            case SourceFileStatus.Missing:
-                return (null, "There is no file at that place in the archive.");
-        }
-
-        // The archive cannot be read by the server.
-        if (!archive.PersonMayConfirm) return (null, "The server cannot read the archive folder, so this move cannot be verified yet.");
-        if (!move.PersonConfirms) return (null, "The server cannot read the archive folder: confirm the move yourself.");
-        if (string.IsNullOrWhiteSpace(by)) return (null, "Choose who you are before confirming a move.");
-        return (ArchiveVerification.ConfirmedByProfile, null);
+            SourceFileStatus.Found when SopRecord.SameHash(copy.Sha256, entry.ExpectedHash) => (ArchiveVerification.HashMatched, null),
+            SourceFileStatus.Found => (null, "The file in the archive is not the reviewed (or reconciled) Word original."),
+            SourceFileStatus.Missing => (null, "There is no file at that place in the archive."),
+            _ => (null, "The archive folder cannot be read, so this move cannot be verified yet. Try again later."),
+        };
     }
 
     private static string Normalize(string path) => path.Trim().Replace('\\', '/').Trim('/');

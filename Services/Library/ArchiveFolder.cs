@@ -4,20 +4,43 @@ namespace DecoSOP.Services.Library;
 
 /// <summary>
 /// What the server can see of archive moves (§8.4): whether a Word original is still in the synced
-/// SOP folder, and the hash of a file in the archive folder when one is configured
-/// (<c>Archive:Root</c>) and readable. Only reads: it never moves, copies or deletes a file.
-/// <c>Archive:PersonMayConfirm</c> (default false) allows a person to confirm a move the server
-/// cannot check, and stays off until Jennifer approves that method (§10 item 5).
+/// SOP folder, and the hash of a file in the archive folder (<c>Archive:Root</c>) when it is
+/// configured and readable. Only reads: it never moves, copies or deletes a file. A folder that
+/// cannot be read is reported as unreadable, never as "the file is gone".
 /// </summary>
-public sealed class ArchiveFolder(Func<string> sopRoot, string? archiveRoot, bool personMayConfirm) : IArchiveLocations
+public sealed class ArchiveFolder(Func<string> sopRoot, string? archiveRoot) : IArchiveLocations
 {
-    public ArchiveFolder(IConfiguration config)
-        : this(SopFileService.GetUploadDirectory, config["Archive:Root"], config.GetValue("Archive:PersonMayConfirm", false)) { }
+    public ArchiveFolder(IConfiguration config) : this(SopFileService.GetUploadDirectory, config["Archive:Root"]) { }
 
-    public bool PersonMayConfirm => personMayConfirm;
+    public Task<SourcePresence> SourcePresenceAsync(string sourceRelativePath, CancellationToken ct = default)
+        => Task.FromResult(Presence(sopRoot(), sourceRelativePath));
 
-    public Task<bool> SourceStillPresentAsync(string sourceRelativePath, CancellationToken ct = default)
-        => Task.FromResult(Inside(sopRoot(), sourceRelativePath) is { } full && File.Exists(full));
+    /// <summary>
+    /// Absent only when the SOP root (and, if it still exists, the file's own folder) could be
+    /// listed and the file is not in it; any doubt is Unreadable.
+    /// </summary>
+    internal static SourcePresence Presence(string root, string relativePath)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) return SourcePresence.Unreadable;
+            if (Inside(root, relativePath) is not { } full) return SourcePresence.Unreadable;
+            using (var entries = Directory.EnumerateFileSystemEntries(root).GetEnumerator()) entries.MoveNext();   // the root itself can be read
+            if (File.Exists(full)) return SourcePresence.Present;
+            var folder = Path.GetDirectoryName(full)!;
+            if (Directory.Exists(folder))
+            {
+                var name = Path.GetFileName(full);
+                return Directory.EnumerateFiles(folder).Any(f => string.Equals(Path.GetFileName(f), name, StringComparison.OrdinalIgnoreCase))
+                    ? SourcePresence.Present : SourcePresence.Absent;
+            }
+            return SourcePresence.Absent;   // its whole folder is gone from a readable root
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return SourcePresence.Unreadable;
+        }
+    }
 
     public async Task<SourceFileHash?> HashInArchiveAsync(string archivedRelativePath, CancellationToken ct = default)
     {

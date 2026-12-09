@@ -92,8 +92,6 @@ public sealed class ArchiveEntry : BaseEntity
     {
         if (Status == ArchiveEntryStatus.Verified) throw new InvalidOperationException("This file's move is already confirmed.");
         if (string.IsNullOrWhiteSpace(archivedPath)) throw new ArgumentException("Where the file went is required.", nameof(archivedPath));
-        if (how == ArchiveVerification.ConfirmedByProfile && string.IsNullOrWhiteSpace(by))
-            throw new InvalidOperationException("Choose who you are before confirming a move by hand.");
         Status = ArchiveEntryStatus.Verified;
         ArchivedPath = archivedPath;
         Verification = how;

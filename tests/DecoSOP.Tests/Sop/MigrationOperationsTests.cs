@@ -282,7 +282,7 @@ public sealed class MigrationOperationsTests
         _archive.InArchive["Archive/B.docx"] = "other";       // moved, but a different file
         _archive.StillPresent.Add("Dept/C.docx");             // not moved yet
 
-        var moves = new[] { a, b, c }.Select(s => new ArchiveMove(EntryOf(batch, s), $"Archive/{s.SourceRelativePath![5..]}", false)).ToList();
+        var moves = new[] { a, b, c }.Select(s => new ArchiveMove(EntryOf(batch, s), $"Archive/{s.SourceRelativePath![5..]}")).ToList();
         var r = await Confirm().HandleAsync(new ConfirmArchiveBatchCommand(batch.ArchiveBatchId, moves, "Pat"));
 
         Assert.Equal(1, r.Verified);
@@ -294,27 +294,108 @@ public sealed class MigrationOperationsTests
         var retry = await Confirm().HandleAsync(new ConfirmArchiveBatchCommand(batch.ArchiveBatchId, moves.Take(1).ToList(), "Pat"));
         Assert.True(retry.Moves[0].Verified);
         var contradicting = await Confirm().HandleAsync(new ConfirmArchiveBatchCommand(batch.ArchiveBatchId,
-            [new ArchiveMove(EntryOf(batch, a), "Archive/elsewhere/A.docx", false)], "Pat"));
+            [new ArchiveMove(EntryOf(batch, a), "Archive/elsewhere/A.docx")], "Pat"));
         Assert.False(contradicting.Moves[0].Verified);
         Assert.Equal("Archive/A.docx", Sop(a.SopId).ArchivedPath);
     }
 
+    // ---- Jennifer's three cases (decision of 2026-12-08) ----
+
     [Fact]
-    public async Task Confirm_WhenTheArchiveCannotBeRead_APersonConfirmsOnlyIfAllowed()
+    public async Task Case1_AnUnreadableSyncedFolder_NeverCountsAsGone_EvenWithAMatchingArchiveCopy()
     {
         var (batch, a, _, _) = await PreparedBatchAsync();
-        _archive.Readable = false;
-        var move = new ArchiveMove(EntryOf(batch, a), "Archive/A.docx", PersonConfirms: true);
+        _archive.InArchive["Archive/A.docx"] = Hash;   // the archive copy is right
+        _archive.SourceFolderReadable = false;        // but the synced folder cannot be read
+        var move = new ArchiveMove(EntryOf(batch, a), "Archive/A.docx");
 
-        var refused = await Confirm().HandleAsync(new ConfirmArchiveBatchCommand(batch.ArchiveBatchId, [move], "Pat"));
-        Assert.False(refused.Moves[0].Verified);
-        Assert.False(Sop(a.SopId).IsArchived);
+        var r = await Confirm().HandleAsync(new ConfirmArchiveBatchCommand(batch.ArchiveBatchId, [move], "Pat"));
 
-        _archive.PersonMayConfirm = true;
-        var confirmed = await Confirm().HandleAsync(new ConfirmArchiveBatchCommand(batch.ArchiveBatchId, [move], "Pat"));
-        Assert.True(confirmed.Moves[0].Verified);
-        var entry = _w.Batches.Single().Entries.Single(e => e.SopId == a.SopId);
-        Assert.Equal((ArchiveVerification.ConfirmedByProfile, "Pat"), (entry.Verification, entry.VerifiedBy));
+        Assert.False(r.Moves[0].Verified);
+        Assert.Contains("cannot be read", r.Moves[0].Reason);
+        Assert.Null(Sop(a.SopId).ArchivedAt);
+        Assert.Equal(ArchiveEntryStatus.Pending, _w.Batches.Single().Entries.Single(e => e.SopId == a.SopId).Status);
+        Assert.Equal(SopState.Official, Sop(a.SopId).State);
+
+        // A retry once the folder can be read again verifies it.
+        _archive.SourceFolderReadable = true;
+        Assert.True((await Confirm().HandleAsync(new ConfirmArchiveBatchCommand(batch.ArchiveBatchId, [move], "Pat"))).Moves[0].Verified);
+        Assert.NotNull(Sop(a.SopId).ArchivedAt);
+    }
+
+    [Fact]
+    public async Task Case1b_AnUnreadableArchive_LeavesTheMovePending_WithNoManualOverride()
+    {
+        var (batch, a, _, _) = await PreparedBatchAsync();
+        _archive.ArchiveReadable = false;
+
+        var r = await Confirm().HandleAsync(new ConfirmArchiveBatchCommand(batch.ArchiveBatchId, [new ArchiveMove(EntryOf(batch, a), "Archive/A.docx")], "Pat"));
+
+        Assert.False(r.Moves[0].Verified);
+        Assert.Null(Sop(a.SopId).ArchivedAt);
+        Assert.DoesNotContain(typeof(ArchiveMove).GetProperties(), p => p.Name.Contains("Confirm"));
+        Assert.Equal([ArchiveVerification.HashMatched], Enum.GetValues<ArchiveVerification>());
+    }
+
+    [Fact]
+    public async Task Case2_AWordChangeAfterReviewBeforePublish_IsNotPublished_AndStaffKeepReadingWord()
+    {
+        var changed = Imported("Changed", 1);
+        var fine = Imported("Fine", 2);
+        await ReviewAsync(changed);
+        await ReviewAsync(fine);
+        _w.Files[1] = new SourceFileHash(SourceFileStatus.Found, "edited");
+
+        var readiness = await new GetMigrationReadinessQueryHandler(_w, _w, _w, TimeProvider.System).HandleAsync(new GetMigrationReadinessQuery());
+        Assert.Equal(ReadinessCategory.WordChanged, readiness.Rows.Single(r => r.SopId == changed.SopId).Category);
+
+        // Trying to publish it anyway publishes nothing.
+        var publish = new PublishReviewedSopsCommandHandler(_w, _w, _w, _w, TimeProvider.System);
+        var refused = await publish.HandleAsync(new PublishReviewedSopsCommand("go-1",
+            [new PublishItem(changed.SopId, Hash, Sop(changed.SopId).ReviewedPageVersion!.Value), new PublishItem(fine.SopId, Hash, Sop(fine.SopId).ReviewedPageVersion!.Value)], [], "Jennifer"));
+        Assert.Equal(PublishOutcome.ReadinessChanged, refused.Outcome);
+        Assert.Equal((SopState.Reviewed, SopState.Reviewed), (Sop(changed.SopId).State, Sop(fine.SopId).State));
+        Assert.Empty(_w.Versions);
+
+        // Held back, the others go live; the changed one stays Word-official until its new revision is reviewed.
+        var held = await publish.HandleAsync(new PublishReviewedSopsCommand("go-2",
+            [new PublishItem(fine.SopId, Hash, Sop(fine.SopId).ReviewedPageVersion!.Value)], [changed.SopId], "Jennifer"));
+        Assert.Equal(PublishOutcome.Published, held.Outcome);
+        Assert.Equal(SopState.Reviewed, Sop(changed.SopId).State);
+        Assert.DoesNotContain(_w.Versions, v => v.SopId == changed.SopId);
+        var late = await new global::Sop.Application.Commands.PublishHeldBackSop.PublishHeldBackSopCommandHandler(_w, _w, _w, _w, TimeProvider.System)
+            .HandleAsync(new global::Sop.Application.Commands.PublishHeldBackSop.PublishHeldBackSopCommand(changed.SopId, Hash, Sop(changed.SopId).ReviewedPageVersion!.Value, "Jennifer"));
+        Assert.False(late.Succeeded);
+        Assert.NotEqual(SopState.Official, Sop(changed.SopId).State);
+    }
+
+    [Fact]
+    public async Task Case3_AWordChangeAfterPublishBeforeArchive_BlocksArchiving_UntilReconciled_ThenOnlyTheReconciledCopyCounts()
+    {
+        var live = Imported("Live", 1);
+        await GoLiveAsync(live);
+        _w.Files[1] = new SourceFileHash(SourceFileStatus.Found, "cccc");
+
+        // Blocked: no batch, the change goes on the exceptions list, the page stays official.
+        var blocked = await Prepare().HandleAsync(new PrepareArchiveBatchCommand("Dept", null, "k1", "Pat"));
+        Assert.False(blocked.Prepared);
+        Assert.Equal((SopState.Official, SourceProblem.Changed), (Sop(live.SopId).State, Sop(live.SopId).Exception));
+
+        // Reconciled (declined here), a batch expects the reconciled fingerprint.
+        var page = _w.Pages[live.PageId];
+        Assert.True((await Decline().HandleAsync(new DeclineSourceChangeCommand(live.SopId, "cccc", page.Version, "Formatting only", "Rev", "d1"))).Succeeded);
+        var prepared = await Prepare().HandleAsync(new PrepareArchiveBatchCommand("Dept", null, "k2", "Pat"));
+        var batch = _w.Batches.Single(b => b.ArchiveBatchId == prepared.BatchId);
+        Assert.Equal("cccc", batch.Entries.Single().ExpectedHash);
+
+        // An archive copy of the reviewed (older) revision does not count; the reconciled one does.
+        var move = new ArchiveMove(EntryOf(batch, live), "Archive/Live.docx");
+        _archive.InArchive["Archive/Live.docx"] = Hash;
+        Assert.False((await Confirm().HandleAsync(new ConfirmArchiveBatchCommand(batch.ArchiveBatchId, [move], "Pat"))).Moves[0].Verified);
+        Assert.Null(Sop(live.SopId).ArchivedAt);
+        _archive.InArchive["Archive/Live.docx"] = "cccc";
+        Assert.True((await Confirm().HandleAsync(new ConfirmArchiveBatchCommand(batch.ArchiveBatchId, [move], "Pat"))).Moves[0].Verified);
+        Assert.Equal(SopState.Official, Sop(live.SopId).State);
     }
 
     [Fact]
@@ -322,7 +403,7 @@ public sealed class MigrationOperationsTests
     {
         var (batch, a, _, _) = await PreparedBatchAsync();
         _archive.InArchive["Archive/A.docx"] = Hash;
-        await Confirm().HandleAsync(new ConfirmArchiveBatchCommand(batch.ArchiveBatchId, [new ArchiveMove(EntryOf(batch, a), "Archive/A.docx", false)], "Pat"));
+        await Confirm().HandleAsync(new ConfirmArchiveBatchCommand(batch.ArchiveBatchId, [new ArchiveMove(EntryOf(batch, a), "Archive/A.docx")], "Pat"));
         _w.Files.Clear();   // reading must not need the files
 
         var o = await new GetArchiveOverviewQueryHandler(_w).HandleAsync(new GetArchiveOverviewQuery());
@@ -336,13 +417,15 @@ public sealed class MigrationOperationsTests
     {
         public HashSet<string> StillPresent { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, string> InArchive { get; } = new(StringComparer.OrdinalIgnoreCase);
-        public bool Readable { get; set; } = true;
-        public bool PersonMayConfirm { get; set; }
+        public bool SourceFolderReadable { get; set; } = true;
+        public bool ArchiveReadable { get; set; } = true;
 
-        public Task<bool> SourceStillPresentAsync(string path, CancellationToken ct = default) => Task.FromResult(StillPresent.Contains(path));
+        public Task<SourcePresence> SourcePresenceAsync(string path, CancellationToken ct = default)
+            => Task.FromResult(!SourceFolderReadable ? SourcePresence.Unreadable
+                : StillPresent.Contains(path) ? SourcePresence.Present : SourcePresence.Absent);
 
         public Task<SourceFileHash?> HashInArchiveAsync(string path, CancellationToken ct = default)
-            => Task.FromResult<SourceFileHash?>(!Readable ? null
+            => Task.FromResult<SourceFileHash?>(!ArchiveReadable ? null
                 : InArchive.TryGetValue(path, out var h) ? new SourceFileHash(SourceFileStatus.Found, h) : SourceFileHash.Missing);
     }
 }

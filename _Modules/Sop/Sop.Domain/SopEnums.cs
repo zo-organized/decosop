@@ -111,12 +111,9 @@ public enum ArchiveEntryStatus
     Verified,
 }
 
-/// <summary>How a confirmed move was verified (§10 item 5).</summary>
+/// <summary>How a confirmed move was verified. Hash only (Jennifer's §10 item 5 decision): there is no manual override.</summary>
 public enum ArchiveVerification
 {
-    /// <summary>The server read the file in the archive and its hash matched.</summary>
+    /// <summary>The server read the file in the archive and its hash matched the reviewed or reconciled fingerprint.</summary>
     HashMatched,
-
-    /// <summary>The server cannot read the archive; the named profile confirmed the move after checking it.</summary>
-    ConfirmedByProfile,
 }

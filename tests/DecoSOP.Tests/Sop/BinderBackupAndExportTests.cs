@@ -3,6 +3,7 @@ using DecoSOP.Services.Library;
 using Microsoft.Data.Sqlite;
 using NPOI.SS.UserModel;
 using NPOI.XSSF.UserModel;
+using Sop.Application.Abstractions;
 using Sop.Application.Commands.SaveSopPage;
 using Sop.Application.Queries.GetArchiveBatch;
 using Sop.Application.Queries.GetChangesSinceSwitch;
@@ -142,6 +143,22 @@ public sealed class BinderBackupAndExportTests : IDisposable
     [InlineData("Surgery/../../outside.docx", false)]
     public void TheArchiveFolder_NeverResolvesAPathOutsideItsRoot(string relative, bool inside)
         => Assert.Equal(inside, ArchiveFolder.Inside(Path.Combine(_b.Dir, "archive"), relative) is not null);
+
+    [Fact]
+    public async Task TheSyncedFolderAdapter_ReportsUnreadableNotGone_WhenTheFolderCannotBeSeen()
+    {
+        var root = Path.Combine(_b.Dir, "synced");
+        Assert.Equal(SourcePresence.Unreadable, ArchiveFolder.Presence(root, "Dept/A.docx"));   // root not there (offline, unmounted)
+        Assert.Equal(SourcePresence.Unreadable, ArchiveFolder.Presence("", "Dept/A.docx"));
+        Directory.CreateDirectory(Path.Combine(root, "Dept"));
+        await File.WriteAllTextAsync(Path.Combine(root, "Dept", "A.docx"), "x");
+        Assert.Equal(SourcePresence.Present, ArchiveFolder.Presence(root, "Dept/A.docx"));
+        Assert.Equal(SourcePresence.Unreadable, ArchiveFolder.Presence(root, "../A.docx"));
+        File.Delete(Path.Combine(root, "Dept", "A.docx"));
+        Assert.Equal(SourcePresence.Absent, ArchiveFolder.Presence(root, "Dept/A.docx"));
+        Assert.Equal(SourcePresence.Absent, ArchiveFolder.Presence(root, "Gone/B.docx"));
+        Assert.Null(await new ArchiveFolder(() => root, archiveRoot: null).HashInArchiveAsync("Dept/A.docx"));   // no archive configured: unknown
+    }
 
     /// <summary>Each call a second later, so successive backups get distinct names.</summary>
     private sealed class StepClock : TimeProvider

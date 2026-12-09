@@ -21,7 +21,7 @@
         </p>
         @if (Vm.Message is not null) { <div class="alert alert-info py-2" role="status">@Vm.Message</div> }
         <table class="table table-sm">
-            <thead><tr><th>SOP</th><th>Word original</th><th>Status</th><th>Place in the archive</th><th>Confirm by hand</th></tr></thead>
+            <thead><tr><th>SOP</th><th>Word original</th><th>Status</th><th>Place in the archive</th></tr></thead>
             <tbody>
                 @foreach (var r in m.Rows)
                 {
@@ -44,13 +44,6 @@
                                        @onchange="e => Vm.Destinations[r.ArchiveEntryId] = e.Value as string ?? string.Empty" />
                             }
                         </td>
-                        <td>
-                            @if (r.Status == ArchiveEntryStatus.Pending)
-                            {
-                                <input type="checkbox" class="form-check-input" aria-label="I moved @r.SourceRelativePath myself"
-                                       @onchange="e => { if ((bool)e.Value!) Vm.PersonConfirms.Add(r.ArchiveEntryId); else Vm.PersonConfirms.Remove(r.ArchiveEntryId); }" />
-                            }
-                        </td>
                     </tr>
                 }
             </tbody>
@@ -58,7 +51,7 @@
         @if (!m.IsComplete)
         {
             <button class="btn btn-primary" disabled="@Vm.Busy" @onclick="Vm.ConfirmAsync">Record the moves</button>
-            <p class="small text-muted mt-2">A move is verified only when the file is gone from the synced SOP folder and the archive copy is the same file. "Confirm by hand" counts only where it is allowed and the server cannot read the archive.</p>
+            <p class="small text-muted mt-2">A move is verified only when the synced SOP folder can be read and the file is gone from it, and the archive copy is the reviewed (or reconciled) Word file. Otherwise it stays pending; try again later.</p>
         }
     }
 </div>
