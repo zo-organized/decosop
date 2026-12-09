@@ -1,0 +1,126 @@
+using Core.Application.Messaging;
+using DecoSOP.Services.Library;
+using Sop.Application;
+using Sop.Application.Commands.FlagImportedSop;
+using Sop.Application.Commands.MarkNotSop;
+using Sop.Application.Commands.MarkSopReviewed;
+using Sop.Application.Commands.MarkSopsReviewedInSection;
+using Sop.Application.Commands.PublishHeldBackSop;
+using Sop.Application.Queries.GetReviewImports;
+using Sop.Domain;
+
+namespace DecoSOP.Components.SopWorkflow;
+
+/// <summary>A section's group on Review imports, with what can be done to all of it.</summary>
+public sealed record ReviewSectionGroup(int? SectionId, string Name, IReadOnlyList<ReviewImportRow> Rows, bool CanReviewSection);
+
+/// <summary>
+/// Review imports (§6.1, Appendix A 4.02–4.06, 4.10): the only place an unpublished working copy
+/// is opened or edited. Before go-live: Mark reviewed (one SOP, or the Imported SOPs of a section),
+/// Flag, Not an SOP. After go-live only named holdbacks are here: review, then Publish, one at a
+/// time. Every action sends exactly what the screen showed (page version, Word fingerprint), so a
+/// change in between is refused, not overwritten. A workflow boundary, not access control.
+/// </summary>
+public sealed class ReviewImportsViewModel(
+    IQueryHandler<GetReviewImportsQuery, ReviewImports> query,
+    ICommandHandler<MarkSopReviewedCommand, SopResult> markReviewed,
+    ICommandHandler<MarkSopsReviewedInSectionCommand, SectionReviewResult> markSection,
+    ICommandHandler<FlagImportedSopCommand, SopResult> flag,
+    ICommandHandler<MarkNotSopCommand, SopResult> notSop,
+    ICommandHandler<PublishHeldBackSopCommand, SopResult> publishHeldBack,
+    CurrentProfile profile)
+{
+    public ReviewImports? Imports { get; private set; }
+    public string? Message { get; private set; }
+    public bool Busy { get; private set; }
+
+    public bool MigrationClosed => Imports?.MigrationClosed == true;
+
+    public IReadOnlyList<ReviewSectionGroup> Groups => Imports is null ? [] : Imports.Rows
+        .GroupBy(r => (r.SectionId, r.Section))
+        .OrderBy(g => g.Key.Section, StringComparer.CurrentCultureIgnoreCase)
+        .Select(g => new ReviewSectionGroup(g.Key.SectionId, g.Key.Section.Length == 0 ? "(Top level)" : g.Key.Section,
+            g.OrderBy(r => r.Title, StringComparer.CurrentCultureIgnoreCase).ToList(),
+            CanReviewSection: !MigrationClosed && g.Key.SectionId is not null && g.Any(r => r.Sop.State == SopState.Imported)))
+        .ToList();
+
+    /// <summary>Unpublished imports whose Word original could not be confirmed (pre-live exceptions).</summary>
+    public IReadOnlyList<ReviewImportRow> Exceptions => Imports?.Rows.Where(r => r.Sop.Exception != SourceProblem.None).ToList() ?? [];
+
+    public async Task LoadAsync() => Imports = await query.HandleAsync(new GetReviewImportsQuery());
+
+    public static string StateLabel(ReviewImportRow r) => r.Sop.State switch
+    {
+        SopState.Reviewed => $"Reviewed by {r.Sop.ReviewedBy ?? "unknown"}",
+        SopState.Flagged => r.Sop.FlagReason ?? $"Flagged by {r.Sop.FlaggedBy ?? "unknown"}",
+        _ => "Imported",
+    };
+
+    public bool CanMarkReviewed(ReviewImportRow r) => r.Sop.State is SopState.Imported or SopState.Flagged && (!MigrationClosed || r.IsHoldback);
+    public bool CanFlag(ReviewImportRow r) => r.Sop.State is SopState.Imported or SopState.Reviewed && (!MigrationClosed || r.IsHoldback);
+    public bool CanMarkNotSop(ReviewImportRow r) => !MigrationClosed || r.IsHoldback;
+    public bool CanPublish(ReviewImportRow r) => MigrationClosed && r.IsHoldback && r.Sop.State == SopState.Reviewed;
+
+    /// <summary>The working copy's page in Review imports (the only route that opens it).</summary>
+    public static string WorkingCopyHref(ReviewImportRow r) => $"{OfficialCopyLookup.PageHref(r.Sop.PageId)}?review=true";
+
+    public static string FixHref(ReviewImportRow r) => $"{OfficialCopyLookup.PageHref(r.Sop.PageId)}/edit?review=true";
+
+    public Task MarkReviewedAsync(ReviewImportRow r) => RunAsync(async () =>
+    {
+        var result = await markReviewed.HandleAsync(new MarkSopReviewedCommand(
+            r.Sop.SopId, r.PageVersion, r.Sop.ConvertedHash ?? "", await profile.SavedByAsync()));
+        return result.Succeeded
+            ? $"\"{r.Title}\" is marked reviewed. Staff still read its Word file until go-live."
+            : $"\"{r.Title}\" was not marked reviewed. {result.Message}";
+    });
+
+    /// <summary>Reviews the section's Imported SOPs as listed now; Flagged ones and changed originals are skipped.</summary>
+    public Task ReviewSectionAsync(ReviewSectionGroup group) => RunAsync(async () =>
+    {
+        if (group.SectionId is not int sectionId) return "This group has no section.";
+        var manifest = group.Rows.Where(r => r.Sop.State == SopState.Imported).ToDictionary(r => r.Sop.SopId, r => r.PageVersion);
+        var result = await markSection.HandleAsync(new MarkSopsReviewedInSectionCommand(
+            sectionId, IncludeSubsections: false, manifest, await profile.SavedByAsync()));
+        if (result.Refusal is not null) return result.Refusal;
+        return $"Marked {result.Reviewed.Count} reviewed in \"{group.Name}\". Skipped {result.SkippedFlagged.Count} flagged."
+               + (result.NotReviewed.Count > 0 ? $" {result.NotReviewed.Count} not reviewed: {string.Join(" ", result.NotReviewed.Select(n => n.Reason).Distinct())}" : "");
+    });
+
+    public Task FlagAsync(ReviewImportRow r) => RunAsync(async () =>
+    {
+        var result = await flag.HandleAsync(new FlagImportedSopCommand(r.Sop.SopId, await profile.SavedByAsync()));
+        return result.Succeeded ? $"\"{r.Title}\" is flagged. Use Fix to correct the conversion, then mark it reviewed." : result.Message;
+    });
+
+    /// <summary>The confirmation the page asks before marking a form Not an SOP: it names the Word file.</summary>
+    public static string NotSopQuestion(ReviewImportRow r)
+        => $"Mark \"{r.Sop.SourceRelativePath}\" as Not an SOP? Its Binder working copy is removed; the Word file stays where it is, as an ordinary Word file, and is never published or archived.";
+
+    public Task MarkNotSopAsync(ReviewImportRow r) => RunAsync(async () =>
+    {
+        var result = await notSop.HandleAsync(new MarkNotSopCommand(r.Sop.SopId, r.PageVersion, await profile.SavedByAsync()));
+        return result.Succeeded ? $"\"{r.Title}\" is marked Not an SOP. Its Word file stays an ordinary Word file." : result.Message;
+    });
+
+    public static string PublishQuestion(ReviewImportRow r)
+        => $"Publish \"{r.Title}\" now? Its reviewed Binder page becomes the official SOP, and staff are sent to it instead of the Word file.";
+
+    public Task PublishHeldBackAsync(ReviewImportRow r) => RunAsync(async () =>
+    {
+        var result = await publishHeldBack.HandleAsync(new PublishHeldBackSopCommand(
+            r.Sop.SopId, r.Sop.ReviewedHash ?? "", r.Sop.ReviewedPageVersion ?? 0, await profile.SavedByAsync()));
+        return result.Succeeded ? $"\"{r.Title}\" is now the official SOP." : $"\"{r.Title}\" was not published. {result.Message}";
+    });
+
+    private async Task RunAsync(Func<Task<string?>> action)
+    {
+        Busy = true;
+        try
+        {
+            Message = await action();
+            await LoadAsync();
+        }
+        finally { Busy = false; }
+    }
+}

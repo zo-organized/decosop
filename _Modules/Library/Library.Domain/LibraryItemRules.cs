@@ -32,6 +32,8 @@ public static class LibraryItemRules
     public static ItemTarget DestinationOfPage(LibraryArea area, int pageId, SopStanding sop, int? sourceFileId)
     {
         if (IsRetired(area, sop)) return new RetiredSopTarget(area, new ItemRef(ItemOrigin.BinderPage, pageId));
+        // A form's hidden working copy (Not an SOP): an old link opens the Word file it came from.
+        if (area == LibraryArea.Sops && sop == SopStanding.NotSop && sourceFileId is int form) return new FileTarget(LibraryArea.Sops, form);
         return area == LibraryArea.Sops && sop.IsAwaitingReview()
             ? sourceFileId is int file ? new FileTarget(LibraryArea.Sops, file) : ReviewImportsTarget.Instance
             : new PageTarget(area, pageId);

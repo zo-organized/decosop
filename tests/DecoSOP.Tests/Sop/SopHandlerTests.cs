@@ -1,7 +1,10 @@
 using Sop.Application;
 using Sop.Application.Abstractions;
-using Sop.Application.Commands.AcceptImportedSop;
-using Sop.Application.Commands.AcceptImportedSopsInSection;
+using Sop.Application.Commands.MarkNotSop;
+using Sop.Application.Commands.MarkSopReviewed;
+using Sop.Application.Commands.MarkSopsReviewedInSection;
+using Sop.Application.Commands.PublishHeldBackSop;
+using Sop.Application.Commands.PublishReviewedSops;
 using Sop.Application.Commands.CreateBinderSop;
 using Sop.Application.Commands.FlagImportedSop;
 using Sop.Application.Commands.ImportWordSop;
@@ -23,8 +26,9 @@ public sealed class SopHandlerTests
     private const string Hash = "aaaa";
     private readonly FakeSopWorld _w = new();
 
-    private AcceptImportedSopCommandHandler Accept() => new(_w, _w, _w, _w, TimeProvider.System);
     private SaveSopPageCommandHandler Save() => new(_w, _w, TimeProvider.System);
+    private MarkSopReviewedCommandHandler Review(ISourceFileCatalog? catalog = null) => new(_w, _w, catalog ?? _w, TimeProvider.System);
+    private PublishReviewedSopsCommandHandler Publish() => new(_w, _w, _w, _w, TimeProvider.System);
 
     private (SopPage Page, SopRecord Sop) Imported(string title = "Sterilization", int? section = 1, int catalogId = 7, string? fileHash = Hash)
     {
@@ -34,27 +38,38 @@ public sealed class SopHandlerTests
         return (page, sop);
     }
 
+    private Task<SopResult> ReviewAsync(SopRecord sop, string by = "Pat")
+        => Review().HandleAsync(new MarkSopReviewedCommand(sop.SopId, _w.Pages[sop.PageId].Version, sop.CurrentConvertedHash!, by));
+
+    /// <summary>Reviewed and published at go-live (closes the migration): the only way an import becomes official.</summary>
+    private async Task MakeOfficialAsync(params SopRecord[] sops)
+    {
+        foreach (var sop in sops) Assert.Equal(SopOutcome.Ok, (await ReviewAsync(sop)).Outcome);
+        var r = await Publish().HandleAsync(new PublishReviewedSopsCommand("op-1",
+            sops.Select(s => new PublishItem(s.SopId, s.ReviewedHash!, s.ReviewedPageVersion!.Value)).ToList(),
+            _w.Sops.Values.Where(s => s.State is SopState.Imported or SopState.Flagged or SopState.Reviewed && !sops.Contains(s)).Select(s => s.SopId).ToList(),
+            "Jennifer"));
+        Assert.Equal(PublishOutcome.Published, r.Outcome);
+    }
+
     [Fact]
-    public async Task AcceptingMakesTheSopOfficialWithAnAcceptedVersion()
+    public async Task MarkingReviewedRecordsTheWordHashAndPageVersion_AndPublishesNothing()
     {
         var (page, sop) = Imported();
-        var r = await Accept().HandleAsync(new AcceptImportedSopCommand(sop.SopId, "Pat"));
+        var r = await ReviewAsync(sop);
 
         Assert.Equal(SopOutcome.Ok, r.Outcome);
-        Assert.Equal(SopState.Official, sop.State);
-        Assert.Equal("Pat", sop.AcceptedBy);
-        var v = Assert.Single(_w.Versions);
-        Assert.Equal((1, OfficialVersionReason.Accepted, "Pat", "Importer"), (v.Number, v.Reason, v.MadeOfficialBy, v.SavedBy));
-        Assert.Equal(page.Html, v.Html);
-        Assert.Equal(v.OfficialVersionId, sop.OfficialVersionId);
-        Assert.Equal(1, _w.Notifications);
+        Assert.Equal(SopState.Reviewed, sop.State);
+        Assert.Equal((Hash, page.Version, "Pat"), (sop.ReviewedHash, sop.ReviewedPageVersion, sop.ReviewedBy));
+        Assert.Empty(_w.Versions);                 // the Word file stays official
+        Assert.Null(sop.OfficialVersionId);
     }
 
     [Theory]
     [InlineData("changed", SourceProblem.Changed)]
     [InlineData("missing", SourceProblem.Missing)]
     [InlineData("unreadable", SourceProblem.Unreadable)]
-    public async Task AnOriginalThatFailsTheCheckIsNotAccepted(string kind, SourceProblem expected)
+    public async Task AnOriginalThatFailsTheCheckIsNotReviewed(string kind, SourceProblem expected)
     {
         var (_, sop) = Imported(fileHash: null);
         _w.Files[7] = kind switch
@@ -64,23 +79,23 @@ public sealed class SopHandlerTests
             _ => SourceFileHash.Unreadable,
         };
 
-        var r = await Accept().HandleAsync(new AcceptImportedSopCommand(sop.SopId, "Pat"));
+        var r = await ReviewAsync(sop);
 
         Assert.Equal(SopOutcome.SourceCheckFailed, r.Outcome);
         Assert.Equal(expected, r.Problem);
-        Assert.Equal(SopState.Imported, sop.State);          // stays unofficial
+        Assert.Equal(SopState.Imported, sop.State);
         Assert.Equal(expected, sop.Exception);                // on the exceptions list
-        Assert.Empty(_w.Versions);
+        Assert.Null(sop.ReviewedHash);
     }
 
     [Fact]
-    public async Task AnOriginalNotInTheCatalogCannotBeAccepted()
+    public async Task AnOriginalNotInTheCatalogCannotBeReviewed()
     {
         var page = _w.AddPage("Orphan");
         var sop = _w.AddImported(page, Hash, catalogId: null);
         Assert.Equal(SourceProblem.NotInCatalog, sop.Exception);   // visible from import onwards
 
-        var r = await Accept().HandleAsync(new AcceptImportedSopCommand(sop.SopId, "Pat"));
+        var r = await ReviewAsync(sop);
         Assert.Equal(SopOutcome.SourceCheckFailed, r.Outcome);
         Assert.Equal(SopState.Imported, sop.State);
     }
@@ -88,10 +103,8 @@ public sealed class SopHandlerTests
     [Fact]
     public async Task ACatalogThatThrowsCountsAsUnreadable()
     {
-        var (_, sop) = Imported();
-        var throwing = new ThrowingCatalog();
-        var r = await new AcceptImportedSopCommandHandler(_w, _w, throwing, _w, TimeProvider.System)
-            .HandleAsync(new AcceptImportedSopCommand(sop.SopId, "Pat"));
+        var (page, sop) = Imported();
+        var r = await Review(new ThrowingCatalog()).HandleAsync(new MarkSopReviewedCommand(sop.SopId, page.Version, Hash, "Pat"));
         Assert.Equal(SourceProblem.Unreadable, r.Problem);
         Assert.Equal(SopState.Imported, sop.State);
     }
@@ -99,38 +112,146 @@ public sealed class SopHandlerTests
     [Fact]
     public async Task HashingHappensBeforeTheWriteScopeOpens()
     {
-        var (_, sop) = Imported();
+        var (page, sop) = Imported();
         var catalog = new ScopeCheckingCatalog(_w);
-        await new AcceptImportedSopCommandHandler(_w, _w, catalog, _w, TimeProvider.System)
-            .HandleAsync(new AcceptImportedSopCommand(sop.SopId, "Pat"));
+        await Review(catalog).HandleAsync(new MarkSopReviewedCommand(sop.SopId, page.Version, Hash, "Pat"));
         Assert.Equal(0, catalog.ScopesOpenWhenHashed);
     }
 
     [Fact]
-    public async Task SectionAcceptanceSkipsFlaggedAndFailingSops()
+    public async Task AReviewOfAPageThatChangedOnScreenIsRefusedAsStale()
+    {
+        var (page, sop) = Imported();
+        var r = await Review().HandleAsync(new MarkSopReviewedCommand(sop.SopId, page.Version + 1, Hash, "Pat"));
+        Assert.Equal((SopOutcome.Stale, SopState.Imported), (r.Outcome, sop.State));
+
+        r = await Review().HandleAsync(new MarkSopReviewedCommand(sop.SopId, page.Version, "ffff", "Pat"));
+        Assert.Equal((SopOutcome.Stale, SopState.Imported), (r.Outcome, sop.State));
+    }
+
+    [Fact]
+    public async Task SectionReviewSkipsFlaggedAndFailingSops_AndOnlyWhatWasListed()
     {
         var (_, good) = Imported("Good", section: 5, catalogId: 1);
         var (_, flagged) = Imported("Flagged", section: 5, catalogId: 2);
         flagged.Flag(DateTime.UtcNow, "Pat");
         var (_, changed) = Imported("Changed", section: 5, catalogId: 3, fileHash: "different");
+        var (_, unlisted) = Imported("Arrived later", section: 5, catalogId: 5);
         var (_, elsewhere) = Imported("Elsewhere", section: 6, catalogId: 4);
+        var manifest = new[] { good, flagged, changed }.ToDictionary(s => s.SopId, s => _w.Pages[s.PageId].Version);
 
-        var r = await new AcceptImportedSopsInSectionCommandHandler(_w, _w, _w, _w, _w, TimeProvider.System)
-            .HandleAsync(new AcceptImportedSopsInSectionCommand(5, false, "Pat"));
+        var r = await new MarkSopsReviewedInSectionCommandHandler(_w, _w, _w, _w, TimeProvider.System)
+            .HandleAsync(new MarkSopsReviewedInSectionCommand(5, false, manifest, "Pat"));
 
-        Assert.Equal([good.SopId], r.Accepted);
+        Assert.Equal([good.SopId], r.Reviewed);
         Assert.Equal([flagged.SopId], r.SkippedFlagged);
-        Assert.Equal(changed.SopId, Assert.Single(r.NotAccepted).SopId);
-        Assert.Equal((SopState.Official, SopState.Flagged, SopState.Imported, SopState.Imported),
-            (good.State, flagged.State, changed.State, elsewhere.State));
+        Assert.Equal([changed.SopId, unlisted.SopId], r.NotReviewed.Select(n => n.SopId).Order());   // changed; not on the list shown
+        Assert.Equal((SopState.Reviewed, SopState.Flagged, SopState.Imported, SopState.Imported, SopState.Imported),
+            (good.State, flagged.State, changed.State, unlisted.State, elsewhere.State));
         Assert.Equal(SourceProblem.Changed, changed.Exception);
+        Assert.Empty(_w.Versions);
+    }
+
+    [Fact]
+    public async Task SavingAReviewedPageCancelsTheReview()
+    {
+        var (page, sop) = Imported();
+        await ReviewAsync(sop);
+
+        var r = await Save().HandleAsync(new SaveSopPageCommand(page.PageId, page.SectionId, page.Title, "<p>tidied</p>", page.Version, false, "Sam"));
+
+        Assert.Equal(SopOutcome.Ok, r.Outcome);
+        Assert.Equal(SopState.Flagged, sop.State);
+        Assert.Null(sop.ReviewedHash);
+        Assert.Empty(_w.Versions);
+    }
+
+    [Fact]
+    public async Task PublishMakesVersionOneTheReviewedPage_AndClosesTheMigration()
+    {
+        var (page, sop) = Imported();
+        var (_, other) = Imported("Held", catalogId: 8);
+        await ReviewAsync(sop);
+
+        var r = await Publish().HandleAsync(new PublishReviewedSopsCommand("op-1",
+            [new PublishItem(sop.SopId, Hash, page.Version)], [other.SopId], "Jennifer"));
+
+        Assert.Equal(PublishOutcome.Published, r.Outcome);
+        Assert.Equal(SopState.Official, sop.State);
+        var v = Assert.Single(_w.Versions);
+        Assert.Equal((1, OfficialVersionReason.Accepted, "Jennifer", "Importer", page.Html), (v.Number, v.Reason, v.MadeOfficialBy, v.SavedBy, v.Html));
+        Assert.Equal(v.OfficialVersionId, sop.OfficialVersionId);
+        Assert.NotNull(_w.Closure);
+        Assert.Equal(MigrationOutcome.HeldBack, _w.Members[other.SopId].Outcome);
+        Assert.Equal(SopState.Imported, other.State);
+        Assert.Equal(1, _w.Notifications);
+
+        // A retry returns the same result; another Publish is refused.
+        Assert.Equal(PublishOutcome.AlreadyPublished, (await Publish().HandleAsync(new PublishReviewedSopsCommand("op-1", [], [], "Jennifer"))).Outcome);
+        Assert.Equal(PublishOutcome.Refused, (await Publish().HandleAsync(new PublishReviewedSopsCommand("op-2", [], [], "Jennifer"))).Outcome);
+    }
+
+    [Fact]
+    public async Task PublishIsAllOrNothing_AnUndecidedOrChangedSopStopsIt()
+    {
+        var (page, ready) = Imported("Ready", catalogId: 1);
+        var (_, undecided) = Imported("Undecided", catalogId: 2);
+        var (changedPage, changed) = Imported("Changed later", catalogId: 3);
+        await ReviewAsync(ready);
+        await ReviewAsync(changed);
+        _w.Files[3] = new SourceFileHash(SourceFileStatus.Found, "edited");
+
+        var r = await Publish().HandleAsync(new PublishReviewedSopsCommand("op-1",
+            [new PublishItem(ready.SopId, Hash, page.Version), new PublishItem(changed.SopId, Hash, changedPage.Version)], [], "Jennifer"));
+
+        Assert.Equal(PublishOutcome.ReadinessChanged, r.Outcome);
+        Assert.Equal(new[] { changed.SopId, undecided.SopId }.Order(), r.Problems.Select(p => p.SopId).Order());
+        Assert.Equal((SopState.Reviewed, SopState.Reviewed), (ready.State, changed.State));
+        Assert.Empty(_w.Versions);
+        Assert.Null(_w.Closure);
+        Assert.Equal(0, _w.Notifications);
+    }
+
+    [Fact]
+    public async Task AfterGoLive_OnlyANamedHoldbackIsReviewedAndPublished_OneAtATime()
+    {
+        var (_, published) = Imported("Published", catalogId: 1);
+        var (heldPage, held) = Imported("Held", catalogId: 2);
+        await MakeOfficialAsync(published);
+
+        var import = await new ImportWordSopCommandHandler(_w, TimeProvider.System).HandleAsync(
+            new ImportWordSopCommand(1, "Late", "<p>x</p>", DateTime.UtcNow, "Dept/Late.docx", 9, Hash, 10, DateTime.UtcNow));
+        Assert.Equal(SopOutcome.Refused, import.Outcome);
+        held = _w.Sops[held.SopId];   // the refused import rolled its scope back (the fake restores copies)
+
+        Assert.Equal(SopOutcome.Ok, (await ReviewAsync(held)).Outcome);
+        var r = await new PublishHeldBackSopCommandHandler(_w, _w, _w, _w, TimeProvider.System)
+            .HandleAsync(new PublishHeldBackSopCommand(held.SopId, Hash, heldPage.Version, "Jennifer"));
+        Assert.Equal(SopOutcome.Ok, r.Outcome);
+        Assert.Equal(SopState.Official, held.State);
+        Assert.Equal(MigrationOutcome.HeldBackPublished, _w.Members[held.SopId].Outcome);
+        Assert.Equal(1, _w.Versions.Single(v => v.SopId == held.SopId).Number);
+    }
+
+    [Fact]
+    public async Task NotAnSopRemovesTheWorkingCopy_AndLeavesTheWordFileAlone()
+    {
+        var (page, sop) = Imported("Sign-in form");
+        var r = await new MarkNotSopCommandHandler(_w, _w, TimeProvider.System)
+            .HandleAsync(new MarkNotSopCommand(sop.SopId, page.Version, "Pat"));
+
+        Assert.Equal(SopOutcome.Ok, r.Outcome);
+        Assert.Equal(SopState.NotSop, sop.State);
+        Assert.False(_w.Pages.ContainsKey(page.PageId));
+        Assert.Equal("Dept/Sign-in form.docx", sop.SourceRelativePath);
+        Assert.Empty(_w.Versions);
     }
 
     [Fact]
     public async Task SavingAnOfficialSopRecordsAnOfficialVersion()
     {
         var (page, sop) = Imported();
-        await Accept().HandleAsync(new AcceptImportedSopCommand(sop.SopId, "Pat"));
+        await MakeOfficialAsync(sop);
 
         var r = await Save().HandleAsync(new SaveSopPageCommand(page.PageId, page.SectionId, "Sterilization", "<p>new</p>", 1, false, "Sam"));
 
@@ -144,7 +265,7 @@ public sealed class SopHandlerTests
     public async Task AMoveWithoutAContentChangeRecordsNoOfficialVersion()
     {
         var (page, sop) = Imported();
-        await Accept().HandleAsync(new AcceptImportedSopCommand(sop.SopId, "Pat"));
+        await MakeOfficialAsync(sop);
         await Save().HandleAsync(new SaveSopPageCommand(page.PageId, 99, page.Title, page.Html, 1, false, "Sam"));
         Assert.Single(_w.Versions);
     }
@@ -153,7 +274,7 @@ public sealed class SopHandlerTests
     public async Task AConflictWritesNothing()
     {
         var (page, sop) = Imported();
-        await Accept().HandleAsync(new AcceptImportedSopCommand(sop.SopId, "Pat"));
+        await MakeOfficialAsync(sop);
         await Save().HandleAsync(new SaveSopPageCommand(page.PageId, page.SectionId, "T", "<p>a</p>", 1, false, "A"));
 
         var r = await Save().HandleAsync(new SaveSopPageCommand(page.PageId, page.SectionId, "T", "<p>b</p>", 1, false, "B"));
@@ -213,7 +334,7 @@ public sealed class SopHandlerTests
     public async Task RetiringKeepsOfficialVersions()
     {
         var (page, sop) = Imported();
-        await Accept().HandleAsync(new AcceptImportedSopCommand(sop.SopId, "Pat"));
+        await MakeOfficialAsync(sop);
         await new RetireSopCommandHandler(_w, _w, TimeProvider.System).HandleAsync(new RetireSopCommand(page.PageId, "Pat"));
         Assert.Equal(SopState.Retired, sop.State);
         Assert.Single(_w.Versions);
@@ -269,7 +390,7 @@ public sealed class SopHandlerTests
         var recheck = new RecheckWordSourceCommandHandler(_w, TimeProvider.System);
         var (waitingPage, waiting) = Imported("Waiting", catalogId: 7);
         var (_, official) = Imported("Official", catalogId: 8);
-        Assert.Equal(SopOutcome.Ok, (await Accept().HandleAsync(new AcceptImportedSopCommand(official.SopId, "Pat"))).Outcome);
+        await MakeOfficialAsync(official);
 
         Assert.Equal(WordSourceRecheck.Unchanged, await recheck.HandleAsync(new RecheckWordSourceCommand(waiting.SopId, Hash)));
         Assert.Equal((SopState.Imported, SourceProblem.None), (_w.Sops[waiting.SopId].State, _w.Sops[waiting.SopId].Exception));

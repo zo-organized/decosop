@@ -1,0 +1,77 @@
+@page "/sop-archive"
+@using DecoSOP.Components.SopWorkflow
+@inject ArchiveViewModel Vm
+@inject NavigationManager Nav
+
+<PageTitle>Archive Word originals - DecoLibrary</PageTitle>
+
+<div class="home-container">
+    <h1 class="h4">Archive Word originals</h1>
+    <p class="small text-muted">
+        Prepare a batch of at most 40 for one department, download its list, move those files in OneDrive by hand,
+        then record where each went. DecoLibrary never moves files.
+    </p>
+    @if (Vm.Message is not null) { <div class="alert alert-info py-2" role="status">@Vm.Message</div> }
+    @if (Vm.Skipped.Count > 0)
+    {
+        <ul class="small">@foreach (var s in Vm.Skipped) { <li>@s.SourceRelativePath: @s.Reason</li> }</ul>
+    }
+
+    @if (Vm.Overview is not { } o)
+    {
+        <p class="text-muted">Loading…</p>
+    }
+    else if (!o.MigrationClosed)
+    {
+        <p>Word originals are archived only after go-live.</p>
+    }
+    else
+    {
+        <h2 class="h6">Departments</h2>
+        <table class="table table-sm w-auto">
+            <thead><tr><th>Department</th><th>Waiting</th><th>Archived</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var d in o.Departments)
+                {
+                    <tr>
+                        <td>@(d.Name.Length == 0 ? "(top level)" : d.Name)</td><td>@d.Waiting</td><td>@d.Archived</td>
+                        <td>
+                            @if (d.Waiting > 0 && d.Name.Length > 0)
+                            {
+                                <button class="btn btn-sm btn-outline-primary" disabled="@Vm.Busy" @onclick="() => PrepareAsync(d.Name)">Prepare batch</button>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <h2 class="h6 mt-3">Batches</h2>
+        <ul class="small">
+            @foreach (var b in o.Batches)
+            {
+                <li><a href="/sop-archive/@b.BatchId">Batch @b.BatchId</a> — @b.Department, @b.PreparedAt.ToLocalTime().ToString("MMM d"), @(b.Superseded > 0 ? $"{b.Superseded} superseded, " : "")@b.Verified of @b.Entries verified</li>
+            }
+        </ul>
+
+        <h2 class="h6 mt-3">Archive inventory (@o.Inventory.Count)</h2>
+        <table class="table table-sm">
+            <thead><tr><th>Word original</th><th>Now at</th><th>Verified</th><th>When</th><th>By</th></tr></thead>
+            <tbody>
+                @foreach (var i in o.Inventory)
+                {
+                    <tr class="small"><td>@i.SourceRelativePath</td><td>@i.ArchivedPath</td><td>@i.Verification</td><td>@i.VerifiedAt.ToLocalTime().ToString("MMM d, yyyy")</td><td>@i.VerifiedBy</td></tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+@code {
+    protected override Task OnInitializedAsync() => Vm.LoadAsync();
+
+    private async Task PrepareAsync(string department)
+    {
+        if (await Vm.PrepareAsync(department) is int id) Nav.NavigateTo($"/sop-archive/{id}");
+    }
+}

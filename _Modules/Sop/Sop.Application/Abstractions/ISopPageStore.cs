@@ -45,9 +45,15 @@ public interface ISopPageStore
     Task<bool> DeletePageAsync(int pageId, CancellationToken ct = default);
 }
 
+/// <summary>A page's facts without its content: what the migration screens show and compare.</summary>
+public sealed record SopPageFacts(int PageId, string Title, int? SectionId, string SectionPath, int Version, bool Deleted);
+
 /// <summary>Read-only page lookups that need no transaction.</summary>
 public interface ISopPageDirectory
 {
     /// <summary>Live pages in a section, optionally including its subsections.</summary>
     Task<IReadOnlyList<int>> GetPageIdsInSectionAsync(int sectionId, bool includeSubsections, CancellationToken ct = default);
+
+    /// <summary>Title, section path ("Surgery / Forms") and current version of each page, deleted ones included.</summary>
+    Task<IReadOnlyDictionary<int, SopPageFacts>> GetFactsAsync(IReadOnlyCollection<int> pageIds, CancellationToken ct = default);
 }

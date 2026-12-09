@@ -1,0 +1,51 @@
+@page "/sop-changes"
+@using DecoSOP.Components.SopWorkflow
+@using DecoSOP.Services.Library
+@using Sop.Application.Queries.GetChangesSinceSwitch
+@inject ChangesReportViewModel Vm
+
+<PageTitle>Changes since switching to Binder - DecoLibrary</PageTitle>
+
+<div class="home-container">
+    <h1 class="h4">Changes since switching to Binder</h1>
+    @if (Vm.Report is not { } report)
+    {
+        <p class="text-muted">Loading…</p>
+    }
+    else if (report.SwitchedAt is null)
+    {
+        <p>Go-live has not happened yet.</p>
+    }
+    else
+    {
+        <p class="small text-muted">Since @report.SwitchedAt.Value.ToLocalTime().ToString("MMMM d, yyyy"). "unknown" means the history does not say who.</p>
+        <div class="d-flex gap-2 mb-2 align-items-center">
+            <select class="form-select form-select-sm w-auto" aria-label="Kind of change" @onchange="e => FilterAsync(e.Value as string, Vm.Section)">
+                <option value="" selected="@(Vm.Kind is null)">All changes</option>
+                @foreach (var k in Enum.GetValues<ChangeKind>())
+                {
+                    <option value="@k" selected="@(Vm.Kind == k)">@SopExports.KindLabel(k)</option>
+                }
+            </select>
+            <input class="form-control form-control-sm w-auto" placeholder="Section contains" value="@Vm.Section"
+                   aria-label="Section contains" @onchange="e => FilterAsync(Vm.Kind?.ToString(), e.Value as string)" />
+            <a class="btn btn-sm btn-outline-success" href="@Vm.ExportHref" download>Export to Excel</a>
+        </div>
+        <table class="table table-sm">
+            <thead><tr>@foreach (var c in SopExports.ChangeColumns) { <th class="small">@c</th> }</tr></thead>
+            <tbody>
+                @foreach (var row in report.Rows)
+                {
+                    <tr>@foreach (var cell in SopExports.ChangeCells(row)) { <td class="small">@cell</td> }</tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+@code {
+    protected override Task OnInitializedAsync() => Vm.LoadAsync();
+
+    private Task FilterAsync(string? kind, string? section)
+        => Vm.LoadAsync(Enum.TryParse<ChangeKind>(kind, out var k) ? k : null, section);
+}

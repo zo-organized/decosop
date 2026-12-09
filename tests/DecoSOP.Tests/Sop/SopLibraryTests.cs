@@ -6,7 +6,6 @@ using DecoSOP.Services.Users;
 using Microsoft.EntityFrameworkCore;
 using Sop.Application;
 using Sop.Application.Abstractions;
-using Sop.Application.Commands.AcceptImportedSop;
 using Sop.Domain;
 using Xunit;
 
@@ -35,8 +34,8 @@ public sealed class SopLibraryTests : IDisposable
         var catalogId = (await _b.CatalogFileAsync(RelPath)).Id;
 
         var imported = await _b.ImportAsync("Sterilization SOP", "<p>steps</p>", catalogId, SourceHash.Of(bytes));
-        var accepted = await _b.Accept.HandleAsync(new AcceptImportedSopCommand(imported.SopId!.Value, "Pat"));
-        Assert.Equal(SopOutcome.Ok, accepted.Outcome);
+        Assert.Equal(SopOutcome.Ok, (await _b.ReviewAsync(imported.SopId!.Value)).Outcome);
+        Assert.True((await _b.GoLiveAsync(imported.SopId!.Value)).Succeeded);
         return (catalogId, imported.Page!.PageId, imported.SopId!.Value);
     }
 

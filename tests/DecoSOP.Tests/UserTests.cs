@@ -127,7 +127,8 @@ public sealed class UserTests : IDisposable
 
     public void Dispose()
     {
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        // Only this test's pool: ClearAllPools would close other parallel tests' connections too.
+        Microsoft.Data.Sqlite.SqliteConnection.ClearPool(new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_dbPath}"));
         try { File.Delete(_dbPath); } catch (IOException) { }
     }
 

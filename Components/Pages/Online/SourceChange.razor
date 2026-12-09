@@ -1,0 +1,83 @@
+@page "/sop-exceptions/{SopId:int}/word-change"
+@using DecoSOP.Components.Library
+@using DecoSOP.Components.SopWorkflow
+@using DecoSOP.Services.Online
+@implements IAsyncDisposable
+@inject SourceChangeViewModel Vm
+@inject EditorContentReader EditorReader
+@inject IJSRuntime JS
+
+<PageTitle>Word change - DecoLibrary</PageTitle>
+
+@* Incorporate or decline an Official SOP's changed Word file (spec §6.6). Decisions: SourceChangeViewModel. *@
+<div class="home-container">
+    <h1 class="h4">The Word file changed after go-live</h1>
+    <p><a href="/sop-exceptions">Back to exceptions</a></p>
+
+    @if (Vm.Message is not null)
+    {
+        <div class="alert alert-info py-2" role="status">@Vm.Message</div>
+    }
+
+    @if (Vm.Revision is not { } rev)
+    {
+        <p class="text-muted">Loading…</p>
+    }
+    else if (!rev.NeedsDecision && !Vm.Done)
+    {
+        <p>This SOP has no changed Word original waiting for a decision.</p>
+    }
+    else if (!rev.Observed.Readable)
+    {
+        <p class="text-danger">The Word file cannot be read right now, so it cannot be compared. Try again later.</p>
+    }
+    else
+    {
+        <p class="small">
+            Word original: <a href="@Vm.WordHref" target="_blank" rel="noopener">@rev.SourceRelativePath</a>
+            (fingerprint @rev.Observed.Hash?[..12]…). Compare it with the official page below, which staff read now.
+        </p>
+
+        <h2 class="h6">Incorporate the change</h2>
+        <p class="small text-muted">Edit the official page to match the Word file, then save it as a new official version.</p>
+        <input class="form-control mb-2" @bind="Vm.Title" aria-label="Page title" />
+        <div id="@HostId" class="online-editor-host"></div>
+        <button class="btn btn-primary mt-2" disabled="@(!Vm.CanDecide)" @onclick="IncorporateAsync">Incorporate</button>
+
+        <h2 class="h6 mt-4">Or decline it</h2>
+        <p class="small text-muted">The official page stays as it is. Say why.</p>
+        <textarea class="form-control mb-2" rows="2" @bind="Vm.Reason" aria-label="Why the change is declined"></textarea>
+        <button class="btn btn-outline-secondary" disabled="@(!Vm.CanDecide || string.IsNullOrWhiteSpace(Vm.Reason))" @onclick="Vm.DeclineAsync">Decline</button>
+    }
+</div>
+
+@code {
+    [Parameter] public int SopId { get; set; }
+    private const string HostId = "word-change-editor";
+    private bool _editorStarted;
+
+    protected override Task OnInitializedAsync() => Vm.LoadAsync(SopId);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_editorStarted && Vm.CanDecide)
+        {
+            _editorStarted = true;
+            await JS.InvokeVoidAsync("onlineEditor.init", HostId, Vm.Html);
+        }
+    }
+
+    private async Task IncorporateAsync()
+    {
+        var content = await EditorReader.ReadAsync(HostId, OnlineHtml.MaxHtmlChars * 4L);
+        if (!content.Succeeded) return;
+        await Vm.IncorporateAsync(content.Html);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (!_editorStarted) return;
+        try { await JS.InvokeVoidAsync("onlineEditor.destroy", HostId); }
+        catch (JSDisconnectedException) { }
+    }
+}
