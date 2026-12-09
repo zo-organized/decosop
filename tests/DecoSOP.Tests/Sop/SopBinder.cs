@@ -86,6 +86,10 @@ internal sealed class SopBinder : IDisposable
     public PublishHeldBackSopCommandHandler PublishHeldBack => new(Uow, Reader, Catalog, Notify, TimeProvider.System);
     public RecheckWordSourceCommandHandler Recheck => new(Uow, TimeProvider.System);
     public BinderSopPageDirectory PageDirectory => new(Online);
+    public global::Sop.Application.Commands.PrepareArchiveBatch.PrepareArchiveBatchCommandHandler PrepareArchive => new(Uow, Reader, Catalog, TimeProvider.System);
+    public global::Sop.Application.Commands.ConfirmArchiveBatch.ConfirmArchiveBatchCommandHandler ConfirmArchive(IArchiveLocations archive) => new(Uow, Reader, archive, TimeProvider.System);
+    public global::Sop.Application.Commands.IncorporateSourceChange.IncorporateSourceChangeCommandHandler Incorporate => new(Uow, Reader, Catalog, Notify, TimeProvider.System);
+    public global::Sop.Application.Commands.DeclineSourceChange.DeclineSourceChangeCommandHandler Decline => new(Uow, Reader, Catalog, TimeProvider.System);
     public GetSopsForPagesQueryHandler SopsForPages => new(Reader);
     public global::Sop.Application.Queries.GetReviewImports.GetReviewImportsQueryHandler ReviewImports => new(Reader, PageDirectory);
     public OfficialCopyLookup Lookup => new(new GetOfficialCopiesQueryHandler(Reader), SopsForPages);
@@ -251,7 +255,12 @@ internal sealed class SopBinder : IDisposable
 
     public void Dispose()
     {
-        SqliteConnection.ClearAllPools();
+        // Only this binder's pools. ClearAllPools would also close the pooled connections of tests
+        // running in parallel; when a WAL database loses its last connection SQLite removes its
+        // -wal/-shm files, racing that test's next open ("disk I/O error" on Windows).
+        foreach (var path in new[] { OnlinePath, CatalogPath })
+        foreach (var cs in new[] { $"Data Source={path}", $"Data Source={path};Mode=ReadOnly" })
+            SqliteConnection.ClearPool(new SqliteConnection(cs));
         try { Directory.Delete(Dir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
