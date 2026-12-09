@@ -356,9 +356,10 @@ reviewed). The reviewer opens the Word file and the page side by side (no diff v
   version;
 - **Decline** — the reason is recorded; no content edit is made.
 
-Both record the exact Word hash looked at and the profile. The file can then be archived in a later
-batch, provided its hash still matches the one recorded. A further Word edit puts it back on the
-exceptions list.
+Both record the exact Word hash looked at and the profile. If the SOP was already in a pending
+archive batch, the old entry is **superseded** in the same transaction (kept as history, never
+deleted), and the file can be archived in a later batch, provided its hash still matches the one
+recorded. A further Word edit puts it back on the exceptions list.
 
 - A **changed, missing or unreadable** file stays on the exceptions list until the responsible
   person resolves it. Which copy staff are sent to depends on the SOP's state, not on the
@@ -724,9 +725,16 @@ The rclone configuration is never opened.
       archive folder, same department structure. Forms and other files beside them stay put;
     - wait for the next sync and confirm: each file is in the archive, gone from the synced folder,
       and the sync is quiet (nothing copied back);
-    - `ConfirmArchiveBatch` records `ArchivedPath`, `ArchivedAt` and `ArchiveBatch`, and adds the
-      batch to the **archive inventory** (SOP, original path, hash, archive path, batch, verified by
-      and when). The inventory CSV is saved outside the synced folders, beside the Binder backups.
+    - `ConfirmArchiveBatch` verifies **by hash only**: an entry is confirmed only when the original
+      is demonstrably absent and the archive copy's hash matches the reviewed (or reconciled) hash.
+      There is no manual override; the chosen profile is recorded for attribution, never as proof.
+      It then records `ArchivedPath`, `ArchivedAt` and `ArchiveBatch`, and adds the entry to the
+      **archive inventory** (SOP, original path, hash, archive path, batch, confirmed by and when).
+      The inventory CSV is saved outside the synced folders, beside the Binder backups;
+    - **uncertain file access** (a folder unreadable, an access error) is not a failure of the move:
+      the entry stays pending and the **same batch is retried**. A **reconciled Word change**
+      (Incorporate or Decline, §6.6) **supersedes** the stale entry; the SOP joins a later batch. In
+      both cases staff keep reading the official Binder page.
     Stop at the first batch that does not verify; nothing further moves until it is understood.
 11. End of window: lift the Word SOP freeze. Staff now read and edit SOPs in the Binder (D5).
 
@@ -766,7 +774,8 @@ The rclone configuration is never opened.
 
 **Settled:** branch flow (D13) and Docs pages (D11), 2026-12-03; one go-live date, review separate
 from live, archive in verified batches, future SOPs without file moving, what opens where
-(D16–D20), 2026-12-07.
+(D16–D20), 2026-12-07; archive confirmation by hash only, no manual override, retry the same batch
+on uncertain access and supersede on a reconciled Word change (§8.4), 2026-12-08.
 
 **Before review starts**
 
@@ -777,10 +786,11 @@ from live, archive in verified batches, future SOPs without file moving, what op
 
 3. **Go-live date and maintenance window**, and when it is announced to staff.
 4. **Archive folder** — exact OneDrive location (outside the synced SOP folder).
-5. **Can DECO-HOST read the archive folder?** If yes (synced read-only to DECO-HOST, an rclone
-   change needing approval), Confirm archive verifies each file's hash in the archive. If no, it
-   records "confirmed by <profile>" after the manual check. The same answer decides how an archived
-   original is recovered (§8.4 step 12).
+5. **How DECO-HOST reads the archive folder.** Confirm archive verifies by hash only (settled), so
+   the `DecoSOP` service account must be able to read the archive copy. How it gets there (for
+   example a read-only sync, an rclone change needing its own approval) is still open, and the same
+   answer decides how an archived original is recovered (§8.4 step 12). Rehearse one sample under
+   the service account with the chosen archive folder before any live move.
 
 **Separate**
 
@@ -965,10 +975,10 @@ All in `decosop-online.db`, added by the same idempotent upgrade in the app and 
 | Query or Command | **Add** Command · IncorporateSourceChange |
 | View / ViewModel | **Add** Exceptions VM shows the Word revision and official page side by side and submits the reviewer's edited HTML. |
 | API, CLI or host contract | **Add** In-process (SopId, observed Word hash, expected official page version, edited content, operation ID). |
-| Application service and access order | **Add** Require unresolved Official source exception; rehash and verify observed bytes, validate page concurrency, save sanitized edit and resolution together. Reject stale source/page evidence. |
-| Domain rule or aggregate | **Change** Record a real official edit and the exact reviewed Word hash, chosen profile and outcome. Keep import provenance and original go-live review. |
-| Infrastructure port, adapter and tables | **Add** Resolution evidence owned by Sop; reuse page/version transaction and immutable SopOfficialVersions. No write to Word. |
-| Tests | **Add** New official version matches reviewer edit; archive check now matches reconciled bytes; later Word edit blocks again. Forced resolution-write failure rolls back page edit. |
+| Application service and access order | **Add** Require unresolved Official source exception; rehash and verify observed bytes, validate page concurrency. In one write scope save the sanitized edit, its official version and the resolution, and supersede any pending archive entry whose expected hash is no longer current. Reject stale source/page evidence. Notify after commit. |
+| Domain rule or aggregate | **Change** Record a real official edit and the exact reviewed Word hash, chosen profile and outcome. Keep import provenance and original go-live review. A pending archive entry with an obsolete expected hash becomes Superseded; its evidence is kept. |
+| Infrastructure port, adapter and tables | **Add** Resolution evidence owned by Sop; reuse page/version transaction and immutable SopOfficialVersions. Locate pending archive membership inside the same SQLite write scope. No write to Word. |
+| Tests | **Add** New official version matches reviewer edit; archive check now matches reconciled bytes; a pending entry prepared before the change is superseded and a replacement can be prepared; later Word edit blocks again. Forced failure after the page write rolls back page, resolution and supersession together. |
 
 ### 4.13 · Decline a post-publication Word change
 
@@ -977,10 +987,10 @@ All in `decosop-online.db`, added by the same idempotent upgrade in the app and 
 | Query or Command | **Add** Command · DeclineSourceChange |
 | View / ViewModel | **Add** Require a reason in the exceptions VM; display which revision was declined. |
 | API, CLI or host contract | **Add** In-process (SopId, observed Word hash, expected page revision, reason, operation ID). |
-| Application service and access order | **Add** Resolve Official exception, require reason, compare current source and page evidence, commit decision and clear resolved exception. |
-| Domain rule or aggregate | **Change** Record reviewed hash, profile, reason and time. Declining leaves HTML and official-version count unchanged. |
-| Infrastructure port, adapter and tables | **Add** Sop resolution evidence in same transaction as exception update; no page write. |
-| Tests | **Add** Empty reason and stale source refused; successful retry records one decision; changed source after decline is caught at next prepare. |
+| Application service and access order | **Add** Resolve Official exception, require reason, compare current source and page evidence. In one write scope commit the decision and reconciled hash, clear the resolved exception and supersede the obsolete pending archive entry. |
+| Domain rule or aggregate | **Change** Record reviewed hash, profile, reason and time. Declining records the reason without creating a page version: HTML and official-version count unchanged. A pending archive entry with an obsolete expected hash becomes Superseded. |
+| Infrastructure port, adapter and tables | **Add** Sop resolution evidence and pending-entry supersession in the same transaction as the exception update (same lookup as 4.12); no page write. |
+| Tests | **Add** Empty reason and stale source refused; successful retry records one decision; a pending entry is superseded and a replacement can be prepared, with page and version count unchanged; injected persistence failure leaves the previous state; changed source after decline is caught at next prepare. |
 
 ### 4.14 · Read changes since switching; export Excel
 
@@ -1003,33 +1013,33 @@ All in `decosop-online.db`, added by the same idempotent upgrade in the app and 
 | View / ViewModel | **Add** Archive VM selects department and lists eligible, skipped and failed checks. |
 | API, CLI or host contract | **Add** In-process (department identity, candidate IDs, request key) → durable batch ID, manifest and exceptions. |
 | Application service and access order | **Add** Require published migration items, configured archive policy, eligible status and unarchived membership; hash again. Persist a bounded batch and exceptions in SQLite. No remote move. |
-| Domain rule or aggregate | **Change** Batch contains at most 40 verified Word SOP originals; exclude forms, holdbacks, duplicate batch claims and changed files. SOP remains Binder-official if preparation fails. |
-| Infrastructure port, adapter and tables | **Add** Batch and entry store, normalized relative paths and expected reviewed/reconciled hash. Use unique active membership and idempotency key. Read File through its port. |
-| Tests | **Add** 41 candidates produce at most 40 entries; same request reuses batch; stale bytes excluded and reported; no filesystem mutations or partial batch after injected failure. |
+| Domain rule or aggregate | **Change** Batch contains at most 40 verified Word SOP originals; exclude forms, holdbacks, SOPs already in an active (pending) batch, archived SOPs and changed files. At most one pending entry per SOP; superseded entries are kept as history and do not block a replacement. SOP remains Binder-official if preparation fails. |
+| Infrastructure port, adapter and tables | **Add** Batch and entry store, normalized relative paths and expected reviewed/reconciled hash. Check active (pending) membership, not all history; enforce one pending entry per SOP with a filtered unique index, plus the idempotency key. Upgrade preflights older rows and reports ambiguous duplicates without deleting evidence. Read File through its port. |
+| Tests | **Add** 41 candidates produce at most 40 entries; same request reuses batch; stale bytes excluded and reported; a superseded entry permits one replacement, an archived SOP stays excluded, and two racing preparations cannot create two pending entries; upgrade runs on populated and fresh databases, twice; no filesystem mutations or partial batch after injected failure. |
 
 ### 4.16 · Read batch manifest, CSV and archive inventory
 
 | Layer | Implementation and handoff |
 |---|---|
 | Query or Command | **Add** Query · GetArchiveBatch / inventory projection |
-| View / ViewModel | **Add** Archive VM shows pending/verified rows and evidence. CSV exports only selected manifest. |
+| View / ViewModel | **Add** Archive VM shows Pending, Superseded and Verified rows distinctly, with evidence; a superseded row stays visible with its reason but cannot be selected for confirmation. CSV exports only selected manifest; the move list excludes superseded rows. |
 | API, CLI or host contract | **Add** In-process batch ID or inventory filter → manifest/inventory DTOs and safe CSV download. |
-| Application service and access order | **Add** Validate selected batch, return stored paths, expected hash, outcome, verifier and time. No filesystem scan, move or confirmation on read. |
+| Application service and access order | **Add** Validate selected batch, return stored paths, expected hash, entry status, outcome, confirming profile and time. Count only Verified entries as archived. Reading changes nothing: no filesystem scan, hashing, reconciliation, move, confirmation or database write. |
 | Domain rule or aggregate | **Reuse** Batch/evidence projections; aggregate: none. |
 | Infrastructure port, adapter and tables | **Add** Read-only projection over batch entries and archive inventory; CSV uses literal, escaped fields and same row order. |
-| Tests | **Add** Export exactly prepared membership, never neighboring forms; partial confirmations reflected; opening/exporting never changes archived counts. |
+| Tests | **Add** Export exactly prepared membership, never neighboring forms; partial confirmations reflected; a superseded entry and its verified replacement both appear in history while the inventory counts one; opening and exporting twice changes no state. |
 
 ### 4.17 · Confirm an archive batch after the manual move
 
 | Layer | Implementation and handoff |
 |---|---|
-| Query or Command | **Add** Command · ConfirmArchiveBatch |
-| View / ViewModel | **Add** Verification VM records destination and evidence per item. Show pending or failed rows on partial batches. |
-| API, CLI or host contract | **Add** In-process (batch ID, item IDs, destination and verification evidence, operation key) → verified and outstanding items. |
-| Application service and access order | **Add** Require prepared membership; validate archive root and relative destination, source gone and sync quiet. Verify destination hash if accessible; otherwise use only the verification method Jennifer approves under §10. No claim of machine verification from profile confirmation. |
-| Domain rule or aggregate | **Change** Only verified entries get ArchivedPath, ArchivedAt and ArchiveBatch. Keep official page unchanged. Reject contradictory evidence and never count a retry twice. |
-| Infrastructure port, adapter and tables | **Add** Archive verification adapter and inventory record in same transaction as each confirmed item's SOP update. OneDrive web move is an operator action outside the transaction. |
-| Tests | **Add** Wrong hash, unexpected path, source still present, no evidence and partial batch never mark those items archived. Retry after DB failure records existing verified move exactly once. |
+| Query or Command | **Add** Command · ConfirmArchiveBatch. Hash-only confirmation; no manual override. |
+| View / ViewModel | **Add** Verification VM shows the outcome per item: original still present, source unreadable, destination missing or unreadable, hash mismatch, superseded, verified. Offer retry of the same batch for uncertain access. Show pending or failed rows on partial batches. |
+| API, CLI or host contract | **Add** In-process (batch ID, item IDs, expected archive destination, operation key) → verified and outstanding items. A supplied path or chosen profile is not proof of a move. |
+| Application service and access order | **Add** Require pending membership; validate archive root and relative destination. Outside the SQLite lock, establish that the original is demonstrably absent (walk from the configured root; access denied, an unreadable folder or failed I/O counts as unreadable, never as absent) and hash the expected archive copy. Inside the write scope reload the active entry and SOP and require Official, unarchived, no unresolved change and a hash matching the reviewed or reconciled hash. Uncertain access leaves the entry pending for retry. Reject stale confirmations after supersession. |
+| Domain rule or aggregate | **Change** Only Pending can become Verified; Superseded cannot; Verified is terminal. Set ArchivedAt (with ArchivedPath and ArchiveBatch) only when the original is demonstrably absent and the archive copy matches. Keep official page unchanged. Profile is attribution only. A repeat for the same entry and destination returns the prior outcome; a contradictory destination is refused. |
+| Infrastructure port, adapter and tables | **Change** Keep the source-presence port and fix its adapter so a false exists check alone is never proof of absence. Read-only hashing under the archive root; no mutating filesystem calls. Commit the entry and the SOP's ArchivedPath, ArchivedAt and ArchiveBatch atomically. OneDrive web move is an operator action outside the transaction. |
+| Tests | **Add** Real adapter: readable root with an inaccessible intermediate folder plus a matching archive copy stays pending with no ArchivedAt; positive control (source absent, copy matches) confirms once. Source still present, unreadable archive, wrong bytes, unexpected path and superseded entry never mark the item archived. Retry after DB failure records the verified move exactly once; confirmation racing supersession cannot verify a stale entry. |
 
 ### 4.18 · Create and verify a scheduled Binder backup
 
@@ -1084,4 +1094,4 @@ All in `decosop-online.db`, added by the same idempotent upgrade in the app and 
 - **Item 4 · ImageSharp advisory.** Dependency remediation has no View, command, domain aggregate or table. First trace which package brings ImageSharp in and which version the published app actually contains. The goal is that the affected version is no longer in the published output; choose the remedy (a newer NPOI or another fix) from that evidence. Test real image previews and Word imports with images, and record the before and after versions in the PR.
 - **Item 4 · Recovery rehearsal.** Restore a verified Binder backup to a separate instance and open an edited page, its initial official snapshot and its history. Separately recover an archived Word original using the chosen archive backup. A OneDrive copy alone is not evidence of server backup coverage.
 - **Item 7 · Module moves.** No new use cases. Move Pages, File and Search separately behind the existing ports. Preserve contracts, routes, IDs, schemas and no-carry-over behavior. Re-run module dependency tests, the §7.4 behavior baseline, installer/upgrade smoke tests and CI for each move.
-- **Decisions before the live run.** Record the named reviewer, final go/no-go decision and any named holdbacks, archive root, permitted verification method and backup coverage. The 40-item cap is a plan limit, not proof of rclone safety; confirm the deployed task, deletion threshold semantics and actual planned delta. No live task update or archive move belongs inside a handler.
+- **Decisions before the live run.** Record the named reviewer, final go/no-go decision and any named holdbacks, archive root, how the service account reads it (verification itself is hash-only, §8.4) and backup coverage. The 40-item cap is a plan limit, not proof of rclone safety; confirm the deployed task, deletion threshold semantics and actual planned delta. No live task update or archive move belongs inside a handler.
