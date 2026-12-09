@@ -37,7 +37,7 @@ public sealed class ArchiveViewModel(
     public async Task LoadBatchAsync(int batchId)
     {
         Manifest = await manifest.HandleAsync(new GetArchiveBatchQuery(batchId));
-        foreach (var r in Manifest?.Rows.Where(r => r.Status == ArchiveEntryStatus.Pending) ?? [])
+        foreach (var r in Manifest?.Rows.Where(r => r.CanConfirm) ?? [])
             Destinations.TryAdd(r.ArchiveEntryId, r.SourceRelativePath);
     }
 
@@ -64,7 +64,7 @@ public sealed class ArchiveViewModel(
         Busy = true;
         try
         {
-            var moves = Manifest.Rows.Where(r => r.Status == ArchiveEntryStatus.Pending && !string.IsNullOrWhiteSpace(Destinations.GetValueOrDefault(r.ArchiveEntryId)))
+            var moves = Manifest.Rows.Where(r => r.CanConfirm && !string.IsNullOrWhiteSpace(Destinations.GetValueOrDefault(r.ArchiveEntryId)))
                 .Select(r => new ArchiveMove(r.ArchiveEntryId, Destinations[r.ArchiveEntryId]))
                 .ToList();
             var result = await confirm.HandleAsync(new ConfirmArchiveBatchCommand(Manifest.BatchId, moves, await profile.SavedByAsync()));

@@ -29,13 +29,23 @@
                         <td class="small">@r.Title</td>
                         <td class="small">@r.SourceRelativePath</td>
                         <td class="small">
-                            @(r.Status == ArchiveEntryStatus.Verified ? $"Verified ({r.Verification}) {r.VerifiedAt?.ToLocalTime():MMM d}" : "Pending")
+                            @(r.Status switch
+                            {
+                                ArchiveEntryStatus.Verified => $"Verified ({r.Verification}) {r.VerifiedAt?.ToLocalTime():MMM d}",
+                                ArchiveEntryStatus.Superseded => $"Superseded {r.SupersededAt?.ToLocalTime():MMM d}",
+                                _ => "Pending",
+                            })
+                            @if (r.Status == ArchiveEntryStatus.Superseded) { <div class="text-muted">@r.SupersededReason</div> }
                             @if (Vm.Outcomes.TryGetValue(r.ArchiveEntryId, out var why)) { <div class="text-danger">@why</div> }
                         </td>
                         <td>
                             @if (r.Status == ArchiveEntryStatus.Verified)
                             {
                                 <span class="small">@r.ArchivedPath</span>
+                            }
+                            else if (!r.CanConfirm)
+                            {
+                                <span class="small text-muted">Not to be moved from this batch</span>
                             }
                             else
                             {

@@ -234,8 +234,12 @@ internal sealed class FakeSopWorld : ISopUnitOfWork, ISopReader, ISopPageDirecto
             => Task.FromResult(_w.Batches.FirstOrDefault(b => b.RequestKey == requestKey));
         public Task<ArchiveBatch?> GetBatchAsync(int batchId, CancellationToken ct = default)
             => Task.FromResult(_w.Batches.FirstOrDefault(b => b.ArchiveBatchId == batchId));
-        public Task<IReadOnlySet<int>> GetBatchedSopIdsAsync(IReadOnlyCollection<int> sopIds, CancellationToken ct = default)
-            => Task.FromResult<IReadOnlySet<int>>(_w.Batches.SelectMany(b => b.Entries).Select(e => e.SopId).Where(sopIds.Contains).ToHashSet());
+        public Task<IReadOnlySet<int>> GetPendingArchiveSopIdsAsync(IReadOnlyCollection<int> sopIds, CancellationToken ct = default)
+            => Task.FromResult<IReadOnlySet<int>>(_w.Batches.SelectMany(b => b.Entries)
+                .Where(e => e.Status == ArchiveEntryStatus.Pending).Select(e => e.SopId).Where(sopIds.Contains).ToHashSet());
+        public Task<ArchiveEntry?> GetPendingArchiveEntryAsync(int sopId, CancellationToken ct = default)
+            => Task.FromResult(_w.Batches.SelectMany(b => b.Entries).FirstOrDefault(e => e.SopId == sopId && e.Status == ArchiveEntryStatus.Pending));
+        public Task UpdateArchiveEntryAsync(ArchiveEntry entry, CancellationToken ct = default) => Task.CompletedTask;
         public Task AddBatchAsync(ArchiveBatch batch, CancellationToken ct = default)
         {
             SetId(batch, nameof(ArchiveBatch.ArchiveBatchId), _w.NextId());

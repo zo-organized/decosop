@@ -31,7 +31,9 @@ public sealed class ArchiveBatch : BaseEntity
 
     public override int GetId() => ArchiveBatchId;
 
-    public bool IsComplete => _entries.Count > 0 && _entries.All(e => e.Status == ArchiveEntryStatus.Verified);
+    /// <summary>Every entry still in play is verified; superseded entries are history.</summary>
+    public bool IsComplete => _entries.Any(e => e.Status != ArchiveEntryStatus.Superseded)
+                              && _entries.Where(e => e.Status != ArchiveEntryStatus.Superseded).All(e => e.Status == ArchiveEntryStatus.Verified);
 
     /// <summary>A batch of files that passed the hash check. Refuses an empty or over-full list and duplicates.</summary>
     public static ArchiveBatch Prepare(string department, string requestKey, DateTime at, string? by,
@@ -77,6 +79,10 @@ public sealed class ArchiveEntry : BaseEntity
     public DateTime? VerifiedAt { get; private set; }
     public string? VerifiedBy { get; private set; }
 
+    /// <summary>When and why the entry was superseded; its expected hash and path are kept as they were.</summary>
+    public DateTime? SupersededAt { get; private set; }
+    public string? SupersededReason { get; private set; }
+
     public override int GetId() => ArchiveEntryId;
 
     internal static ArchiveEntry Pending(int sopId, string sourceRelativePath, string expectedHash) => new()
@@ -87,15 +93,30 @@ public sealed class ArchiveEntry : BaseEntity
         Status = ArchiveEntryStatus.Pending,
     };
 
-    /// <summary>Records the verified move. A verified entry is never verified again.</summary>
+    /// <summary>Records the verified move. Only a pending entry can be verified, and only once.</summary>
     public void Verify(string archivedPath, ArchiveVerification how, DateTime at, string? by)
     {
         if (Status == ArchiveEntryStatus.Verified) throw new InvalidOperationException("This file's move is already confirmed.");
+        if (Status == ArchiveEntryStatus.Superseded) throw new InvalidOperationException("This entry was superseded by a reconciled Word change; it cannot be confirmed.");
         if (string.IsNullOrWhiteSpace(archivedPath)) throw new ArgumentException("Where the file went is required.", nameof(archivedPath));
         Status = ArchiveEntryStatus.Verified;
         ArchivedPath = archivedPath;
         Verification = how;
         VerifiedAt = at;
         VerifiedBy = by;
+    }
+
+    /// <summary>
+    /// Retires a pending entry whose expected fingerprint is no longer the SOP's current one. A
+    /// verified entry is never superseded; superseding twice changes nothing.
+    /// </summary>
+    public void Supersede(DateTime at, string reason)
+    {
+        if (Status == ArchiveEntryStatus.Superseded) return;
+        if (Status != ArchiveEntryStatus.Pending) throw new InvalidOperationException("Only a pending entry can be superseded.");
+        if (string.IsNullOrWhiteSpace(reason)) throw new ArgumentException("A reason is required.", nameof(reason));
+        Status = ArchiveEntryStatus.Superseded;
+        SupersededAt = at;
+        SupersededReason = reason;
     }
 }

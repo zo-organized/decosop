@@ -37,7 +37,8 @@ public sealed class IncorporateSourceChangeCommandHandler(
             await scope.Sops.UpdateAsync(sop, ct);
             await scope.Sops.AddResolutionAsync(SourceResolution.Incorporated(sop, command.ObservedWordHash,
                 saved.Page!.Version, versionId, now, command.By, command.OperationId), ct);
-            await scope.CommitAsync(ct);
+            await SourceChangeResolving.SupersedeStaleArchiveEntryAsync(scope, sop, "incorporated", now, ct);
+            await scope.CommitAsync(ct);   // page, official version, resolution and archive entry together
         }
 
         await notifier.SopPagesChangedAsync();

@@ -24,6 +24,19 @@ internal static class SourceChangeResolving
         return seen.Matches(observedWordHash) ? null : SopResult.Stale(WordChangedAgain, sopId);
     }
 
+    /// <summary>
+    /// Inside the scope, after <see cref="SopRecord.Reconciled"/>: a pending archive entry that expects
+    /// an older fingerprint is superseded in the same transaction, so a new batch can list the SOP
+    /// and the stale entry can never be confirmed (archive verification plan, 4.12-4.13).
+    /// </summary>
+    public static async Task SupersedeStaleArchiveEntryAsync(ISopWriteScope scope, SopRecord sop, string how, DateTime now, CancellationToken ct)
+    {
+        if (await scope.Sops.GetPendingArchiveEntryAsync(sop.SopId, ct) is not { } entry) return;
+        if (SopRecord.SameHash(entry.ExpectedHash, sop.ArchiveCheckHash)) return;
+        entry.Supersede(now, $"The Word file changed after this batch was prepared; the change was {how}. Prepare a new batch.");
+        await scope.Sops.UpdateArchiveEntryAsync(entry, ct);
+    }
+
     /// <summary>Inside the scope: the SOP, or the result to return (a retry's, or a refusal).</summary>
     public static async Task<(SopRecord? Sop, SopResult? Result)> LoadAsync(ISopWriteScope scope, int sopId, string operationId, CancellationToken ct)
     {

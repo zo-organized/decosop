@@ -11,7 +11,8 @@ public sealed record GetArchiveOverviewQuery;
 
 public sealed record ArchiveDepartment(string Name, int Waiting, int Archived);
 
-public sealed record ArchiveBatchSummary(int BatchId, string Department, DateTime PreparedAt, string? PreparedBy, int Entries, int Verified)
+/// <summary>A batch: <paramref name="Entries"/> in play (pending or verified), and how many were superseded.</summary>
+public sealed record ArchiveBatchSummary(int BatchId, string Department, DateTime PreparedAt, string? PreparedBy, int Entries, int Verified, int Superseded = 0)
 {
     public bool IsComplete => Entries > 0 && Verified == Entries;
 }

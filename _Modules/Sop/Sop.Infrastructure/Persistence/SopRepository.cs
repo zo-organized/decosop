@@ -71,11 +71,17 @@ internal sealed class SopRepository(SopDbContext db) : ISopRepository
     public Task<ArchiveBatch?> GetBatchAsync(int batchId, CancellationToken ct = default)
         => db.ArchiveBatches.Include(b => b.Entries).FirstOrDefaultAsync(b => b.ArchiveBatchId == batchId, ct);
 
-    public async Task<IReadOnlySet<int>> GetBatchedSopIdsAsync(IReadOnlyCollection<int> sopIds, CancellationToken ct = default)
+    public async Task<IReadOnlySet<int>> GetPendingArchiveSopIdsAsync(IReadOnlyCollection<int> sopIds, CancellationToken ct = default)
     {
-        var ids = sopIds.Distinct().ToList();
-        return (await db.ArchiveEntries.Where(e => ids.Contains(e.SopId)).Select(e => e.SopId).ToListAsync(ct)).ToHashSet();
+        var ids = sopIds.ToList();
+        return (await db.ArchiveEntries.Where(e => ids.Contains(e.SopId) && e.Status == ArchiveEntryStatus.Pending)
+            .Select(e => e.SopId).ToListAsync(ct)).ToHashSet();
     }
+
+    public Task<ArchiveEntry?> GetPendingArchiveEntryAsync(int sopId, CancellationToken ct = default)
+        => db.ArchiveEntries.FirstOrDefaultAsync(e => e.SopId == sopId && e.Status == ArchiveEntryStatus.Pending, ct);
+
+    public Task UpdateArchiveEntryAsync(ArchiveEntry entry, CancellationToken ct = default) => db.SaveChangesAsync(ct);
 
     public async Task AddBatchAsync(ArchiveBatch batch, CancellationToken ct = default)
     {

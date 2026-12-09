@@ -30,8 +30,24 @@ public static partial class SopSchema
 
     public const string WatchedSourceIndex = "UX_SopRecords_WatchedSource";
 
+    /// <summary>At most one pending archive entry per SOP (archive verification plan, 4.15).</summary>
+    public const string PendingArchiveEntryIndex = "UX_SopArchiveEntries_PendingSop";
+
+    /// <summary>The first archive release's index: one entry per SOP, ever. Replaced by <see cref="PendingArchiveEntryIndex"/>.</summary>
+    public const string LegacyArchiveEntryIndex = "IX_SopArchiveEntries_SopId";
+
+    /// <summary>Columns added to SopArchiveEntries for superseded entries.</summary>
+    internal static readonly (string Column, string Type)[] AddedEntryColumns =
+    [
+        ("SupersededAt", "TEXT NULL"),
+        ("SupersededReason", "TEXT NULL"),
+    ];
+
     public static async Task EnsureAsync(SopDbContext db, CancellationToken ct = default)
     {
+        // Before anything is written: an archive table that already holds two pending entries for one SOP stops here.
+        await PreflightPendingArchiveEntriesAsync(db, ct);
+
         // Not EnsureCreated: on an existing file it sees the Binder's tables and does nothing.
         var script = IfNotExists().Replace(db.Database.GenerateCreateScript(), "CREATE $1 IF NOT EXISTS ");
         await db.Database.ExecuteSqlRawAsync(script, ct);
@@ -58,6 +74,48 @@ public static partial class SopSchema
             """, ct);
 
         await EnsureWatchedSourceIndexAsync(db, ct);
+
+        foreach (var (column, type) in AddedEntryColumns)
+            await EnsureColumnAsync(db, SopDbContext.EntriesTable, column, type, ct);
+        // The pending-only index replaces the first release's one-entry-ever index. The create script
+        // above already made the new one (IF NOT EXISTS); the preflight guaranteed it could.
+        await db.Database.ExecuteSqlRawAsync($"DROP INDEX IF EXISTS \"{LegacyArchiveEntryIndex}\";", ct);
+    }
+
+    /// <summary>
+    /// An existing archive table with more than one pending entry for one SOP stops the upgrade with
+    /// the SOPs listed. Nothing is chosen, changed or removed automatically: each is evidence.
+    /// </summary>
+    private static async Task PreflightPendingArchiveEntriesAsync(SopDbContext db, CancellationToken ct)
+    {
+        var conn = (SqliteConnection)db.Database.GetDbConnection();
+        var wasOpen = conn.State == System.Data.ConnectionState.Open;
+        if (!wasOpen) await conn.OpenAsync(ct);
+        try
+        {
+            await using (var exists = conn.CreateCommand())
+            {
+                exists.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = $t";
+                exists.Parameters.AddWithValue("$t", SopDbContext.EntriesTable);
+                if (Convert.ToInt64(await exists.ExecuteScalarAsync(ct)) == 0) return;
+            }
+            var duplicates = new List<string>();
+            await using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = $"SELECT \"SopId\", COUNT(*) FROM \"{SopDbContext.EntriesTable}\" WHERE \"Status\" = 'Pending' "
+                                  + "GROUP BY \"SopId\" HAVING COUNT(*) > 1 ORDER BY 1;";
+                await using var reader = await cmd.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct)) duplicates.Add($"SOP {reader.GetInt64(0)} ({reader.GetInt64(1)} pending entries)");
+            }
+            if (duplicates.Count > 0)
+                throw new InvalidOperationException(
+                    $"The Binder database has more than one pending archive entry for {duplicates.Count} SOP(s), so it was not upgraded. "
+                    + "Nothing was changed or removed. Decide which entry stands for each: " + string.Join("; ", duplicates));
+        }
+        finally
+        {
+            if (!wasOpen) await conn.CloseAsync();
+        }
     }
 
     /// <summary>

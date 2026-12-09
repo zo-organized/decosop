@@ -63,8 +63,17 @@ public interface ISopRepository
     Task<ArchiveBatch?> GetBatchByRequestKeyAsync(string requestKey, CancellationToken ct = default);
     Task<ArchiveBatch?> GetBatchAsync(int batchId, CancellationToken ct = default);
 
-    /// <summary>The SOPs among <paramref name="sopIds"/> already listed in a batch (pending or verified).</summary>
-    Task<IReadOnlySet<int>> GetBatchedSopIdsAsync(IReadOnlyCollection<int> sopIds, CancellationToken ct = default);
+    /// <summary>
+    /// The SOPs among <paramref name="sopIds"/> with a pending archive entry. Superseded entries are
+    /// history and do not count; verified ones are excluded by the SOP's own archived state.
+    /// </summary>
+    Task<IReadOnlySet<int>> GetPendingArchiveSopIdsAsync(IReadOnlyCollection<int> sopIds, CancellationToken ct = default);
+
+    /// <summary>The SOP's pending archive entry (at most one, by the database), tracked for change; null when none.</summary>
+    Task<ArchiveEntry?> GetPendingArchiveEntryAsync(int sopId, CancellationToken ct = default);
+
+    /// <summary>Writes changes to a tracked archive entry.</summary>
+    Task UpdateArchiveEntryAsync(ArchiveEntry entry, CancellationToken ct = default);
 
     Task AddBatchAsync(ArchiveBatch batch, CancellationToken ct = default);
 

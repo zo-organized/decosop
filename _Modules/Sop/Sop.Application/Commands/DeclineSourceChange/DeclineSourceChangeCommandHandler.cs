@@ -29,7 +29,8 @@ public sealed class DeclineSourceChangeCommandHandler(
         await scope.Sops.UpdateAsync(sop, ct);
         await scope.Sops.AddResolutionAsync(SourceResolution.Declined(sop, command.ObservedWordHash, page.Version,
             command.Reason, now, command.By, command.OperationId), ct);
-        await scope.CommitAsync(ct);
+        await SourceChangeResolving.SupersedeStaleArchiveEntryAsync(scope, sop, "declined", now, ct);
+        await scope.CommitAsync(ct);   // decision, reconciled hash and archive entry together
         return SopResult.Ok(page, sop.SopId);
     }
 }

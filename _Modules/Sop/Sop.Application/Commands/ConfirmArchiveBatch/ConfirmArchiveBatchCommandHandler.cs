@@ -33,6 +33,11 @@ public sealed class ConfirmArchiveBatchCommandHandler(
             {
                 var entry = tracked.Entries.Single(e => e.ArchiveEntryId == entryId);
                 if (entry.Status == ArchiveEntryStatus.Verified) continue;   // a retry: counted once
+                if (entry.Status == ArchiveEntryStatus.Superseded)   // reconciled while the files were being checked
+                {
+                    outcomes[entryId] = new(entryId, false, Superseded);
+                    continue;
+                }
                 var sop = await scope.Sops.GetByIdAsync(entry.SopId, ct);
                 if (sop is null || sop.State != SopState.Official || sop.IsArchived)
                 {
@@ -56,9 +61,12 @@ public sealed class ConfirmArchiveBatchCommandHandler(
         return new(command.Moves.Select(m => outcomes[m.ArchiveEntryId]).ToList());
     }
 
+    public const string Superseded = "This entry was superseded: the Word file changed and the change was reconciled. Use the new batch for this SOP.";
+
     private async Task<(ArchiveVerification?, string?)> CheckAsync(ArchiveEntry entry, ArchiveMove move, CancellationToken ct)
     {
         var path = Normalize(move.ArchivedRelativePath);
+        if (entry.Status == ArchiveEntryStatus.Superseded) return (null, Superseded);
         if (entry.Status == ArchiveEntryStatus.Verified)
             return string.Equals(entry.ArchivedPath, path, StringComparison.OrdinalIgnoreCase)
                 ? (entry.Verification, null)

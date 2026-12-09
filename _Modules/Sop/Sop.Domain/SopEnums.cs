@@ -107,8 +107,15 @@ public enum ArchiveEntryStatus
     /// <summary>Prepared: on the batch's list, to be moved by hand.</summary>
     Pending,
 
-    /// <summary>The move was confirmed: the SOP record has its archive location.</summary>
+    /// <summary>The move was confirmed: the SOP record has its archive location. Final.</summary>
     Verified,
+
+    /// <summary>
+    /// Replaced: the Word file changed after the batch was prepared and the change was reconciled
+    /// (incorporated or declined), so this entry's expected fingerprint is stale. Kept as history
+    /// with its original evidence; it can never be confirmed, and a new batch can list the SOP. Final.
+    /// </summary>
+    Superseded,
 }
 
 /// <summary>How a confirmed move was verified. Hash only (Jennifer's §10 item 5 decision): there is no manual override.</summary>

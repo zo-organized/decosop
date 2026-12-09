@@ -17,7 +17,7 @@ public sealed class GetArchiveBatchQueryHandler(ISopReader reader, ISopPageDirec
         var rows = batch.Entries
             .OrderBy(e => e.SourceRelativePath, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.ArchiveEntryId)
             .Select(e => new ArchiveManifestRow(e.ArchiveEntryId, e.SopId, TitleOf(e.SopId), e.SourceRelativePath, e.ExpectedHash,
-                e.Status, e.ArchivedPath, e.Verification, e.VerifiedAt, e.VerifiedBy))
+                e.Status, e.ArchivedPath, e.Verification, e.VerifiedAt, e.VerifiedBy, e.SupersededAt, e.SupersededReason))
             .ToList();
         return new ArchiveManifest(batch.ArchiveBatchId, batch.Department, batch.PreparedAt, batch.PreparedBy, rows);
     }

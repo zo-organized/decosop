@@ -31,7 +31,8 @@ public sealed class PrepareArchiveBatchCommandHandler(
         if (await scope.Sops.GetBatchByRequestKeyAsync(command.RequestKey, ct) is { } existing)
             return new(existing.ArchiveBatchId, existing.Entries.Count, [], "This batch was already prepared.");
 
-        var batched = await scope.Sops.GetBatchedSopIdsAsync(candidates.Select(s => s.SopId).ToList(), ct);
+        // Only active (pending) membership blocks a SOP; superseded entries are history.
+        var batched = await scope.Sops.GetPendingArchiveSopIdsAsync(candidates.Select(s => s.SopId).ToList(), ct);
         var now = clock.GetUtcNow().UtcDateTime;
         var skipped = new List<ArchiveSkip>();
         var files = new List<(SopRecord, string)>();
@@ -39,13 +40,17 @@ public sealed class PrepareArchiveBatchCommandHandler(
         {
             var sop = await scope.Sops.GetByIdAsync(candidate.SopId, ct);
             if (sop is null) continue;
-            var reason = Eligibility(sop) ?? (batched.Contains(sop.SopId) ? "Already in an archive batch." : null);
-            if (reason is null && files.Count >= ArchiveBatch.MaxEntries) reason = $"Left for the next batch (at most {ArchiveBatch.MaxEntries}).";
+            // The Word file is rechecked, also for a SOP already waiting in a batch: a change made after
+            // preparation goes on the exceptions list, to be incorporated or declined, which then
+            // supersedes the stale entry. A waiting SOP's original may already be gone (that is the
+            // move), so for it only a changed file is recorded.
+            var reason = Eligibility(sop);
+            var waiting = batched.Contains(sop.SopId);
             if (reason is null)
             {
                 var observed = seen.GetValueOrDefault(sop.SopId) ?? new SourceObservation(SourceProblem.Unreadable, null);
                 var problem = SourceChecks.ProblemAgainst(observed, sop.ArchiveCheckHash);
-                if (problem != SourceProblem.None)
+                if (problem != SourceProblem.None && (!waiting || problem == SourceProblem.Changed))
                 {
                     sop.RecordSourceProblem(problem, now);   // on the exceptions list; the page stays official
                     await scope.Sops.UpdateAsync(sop, ct);
@@ -54,6 +59,8 @@ public sealed class PrepareArchiveBatchCommandHandler(
                         : SopMessages.Problem(problem);
                 }
             }
+            if (reason is null && waiting) reason = "Already waiting in an archive batch.";
+            if (reason is null && files.Count >= ArchiveBatch.MaxEntries) reason = $"Left for the next batch (at most {ArchiveBatch.MaxEntries}).";
             if (reason is null) files.Add((sop, sop.ArchiveCheckHash!));
             else skipped.Add(new(sop.SopId, sop.SourceRelativePath, reason));
         }

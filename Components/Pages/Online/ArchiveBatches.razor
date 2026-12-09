@@ -50,7 +50,7 @@
         <ul class="small">
             @foreach (var b in o.Batches)
             {
-                <li><a href="/sop-archive/@b.BatchId">Batch @b.BatchId</a> — @b.Department, @b.PreparedAt.ToLocalTime().ToString("MMM d"), @b.Verified of @b.Entries verified</li>
+                <li><a href="/sop-archive/@b.BatchId">Batch @b.BatchId</a> — @b.Department, @b.PreparedAt.ToLocalTime().ToString("MMM d"), @(b.Superseded > 0 ? $"{b.Superseded} superseded, " : "")@b.Verified of @b.Entries verified</li>
             }
         </ul>
 

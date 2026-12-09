@@ -65,12 +65,15 @@ public static class SopExports
     public static readonly string[] ManifestColumns =
         ["Batch", "Department", "SOP", "Word original", "Expected SHA-256", "Status", "Archived at", "Verified", "Verified on", "Verified by"];
 
-    /// <summary>One batch's manifest as CSV (UTF-8 with BOM, so Excel opens it correctly).</summary>
+    /// <summary>
+    /// One batch's manifest as CSV (UTF-8 with BOM, so Excel opens it correctly): the list people
+    /// move files from, so superseded entries are left out; they stay visible on the batch screen.
+    /// </summary>
     public static byte[] ManifestCsv(ArchiveManifest m)
     {
         var sb = new StringBuilder();
         sb.AppendLine(string.Join(",", ManifestColumns.Select(Field)));
-        foreach (var r in m.Rows)
+        foreach (var r in m.Rows.Where(r => r.Status != Sop.Domain.ArchiveEntryStatus.Superseded))
             sb.AppendLine(string.Join(",", new[]
             {
                 m.BatchId.ToString(), m.Department, r.Title, r.SourceRelativePath, r.ExpectedHash, r.Status.ToString(),

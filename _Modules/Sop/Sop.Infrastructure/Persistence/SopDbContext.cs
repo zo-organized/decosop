@@ -91,8 +91,11 @@ public sealed class SopDbContext(DbContextOptions<SopDbContext> options) : DbCon
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.Verification).HasConversion<string>().HasMaxLength(30);
             e.Property(x => x.SourceRelativePath).UseCollation("NOCASE");
-            // A Word original is listed in one batch only, ever: a retry or a second batch can't claim it again.
-            e.HasIndex(x => x.SopId).IsUnique();
+            e.Property(x => x.SupersededReason).HasMaxLength(400);
+            // At most one pending entry per SOP: a retry or a racing second batch can't claim it again,
+            // while superseded history doesn't block a replacement batch. Matches the stored status text.
+            e.HasIndex(x => x.SopId).IsUnique().HasFilter($"\"Status\" = '{nameof(ArchiveEntryStatus.Pending)}'")
+                .HasDatabaseName(SopSchema.PendingArchiveEntryIndex);
             e.HasOne<SopRecord>().WithMany().HasForeignKey(x => x.SopId).OnDelete(DeleteBehavior.Restrict);
         });
 

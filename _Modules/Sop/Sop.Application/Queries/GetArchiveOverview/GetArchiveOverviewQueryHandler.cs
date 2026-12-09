@@ -12,7 +12,8 @@ public sealed class GetArchiveOverviewQueryHandler(ISopReader reader) : IQueryHa
         var closed = await reader.GetMigrationClosureAsync(ct) is not null;
         var published = (await reader.GetMigrationMembersAsync(ct)).Where(m => m.WasPublished).Select(m => m.SopId).ToHashSet();
         var batches = await reader.GetBatchesAsync(ct);
-        var batched = batches.SelectMany(b => b.Entries).Select(e => e.SopId).ToHashSet();
+        // Waiting = not in an active (pending) entry; superseded entries are history.
+        var batched = batches.SelectMany(b => b.Entries).Where(e => e.Status == ArchiveEntryStatus.Pending).Select(e => e.SopId).ToHashSet();
         var sops = (await reader.GetAllAsync(ct)).Where(s => published.Contains(s.SopId) && s.SourceRelativePath is not null).ToList();
 
         var departments = sops
@@ -24,7 +25,8 @@ public sealed class GetArchiveOverviewQueryHandler(ISopReader reader) : IQueryHa
             .ToList();
 
         var summaries = batches.Select(b => new ArchiveBatchSummary(b.ArchiveBatchId, b.Department, b.PreparedAt, b.PreparedBy,
-            b.Entries.Count, b.Entries.Count(e => e.Status == ArchiveEntryStatus.Verified))).ToList();
+            b.Entries.Count(e => e.Status != ArchiveEntryStatus.Superseded), b.Entries.Count(e => e.Status == ArchiveEntryStatus.Verified),
+            b.Entries.Count(e => e.Status == ArchiveEntryStatus.Superseded))).ToList();
 
         var inventory = batches.SelectMany(b => b.Entries)
             .Where(e => e.Status == ArchiveEntryStatus.Verified)
