@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using System.Diagnostics;
 
 namespace DecoSOP.Services;
@@ -36,32 +37,62 @@ public static class PdfConversionService
     /// </summary>
     public static async Task<string?> GetOrCreatePdfAsync(string sourceFilePath, string storedFileName)
     {
-        var previewDir = GetPreviewDirectory();
-        // Flatten subdirectory separators so all previews go in a single flat directory
-        var flatName = storedFileName.Replace('/', '_').Replace('\\', '_');
-        var pdfFileName = Path.ChangeExtension(flatName, ".pdf");
-        var pdfPath = Path.Combine(previewDir, pdfFileName);
-
-        // Return cached PDF if it exists and is newer than the source
-        if (File.Exists(pdfPath))
-        {
-            var sourceTime = File.GetLastWriteTimeUtc(sourceFilePath);
-            var pdfTime = File.GetLastWriteTimeUtc(pdfPath);
-            if (pdfTime >= sourceTime)
-                return pdfPath;
-        }
-
-        // Use ConcurrentDictionary to ensure only one conversion per file at a time
-        var task = ActiveConversions.GetOrAdd(pdfPath, _ => ConvertToPdfAsync(sourceFilePath, previewDir, pdfPath));
-
         try
         {
-            return await task;
+            return await GetOrCreatePdfAsync(sourceFilePath, storedFileName, GetPreviewDirectory(), ConvertToPdfAsync);
         }
-        finally
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            ActiveConversions.TryRemove(pdfPath, out _);
+            _lastError = $"Cannot prepare PDF preview: {ex.Message}";
+            return null;
         }
+    }
+
+    internal static async Task<string?> GetOrCreatePdfAsync(string sourceFilePath, string storedFileName,
+        string previewDir, Func<string, string, string, Task<string?>> convert)
+    {
+        var name = Path.GetFileName(sourceFilePath);
+        var identity = System.Text.Encoding.UTF8.GetBytes(storedFileName.Replace('\\', '/') + "\0" + name);
+        var folder = Path.Combine(previewDir, Convert.ToHexStringLower(SHA256.HashData(identity)));
+        var work = Directory.CreateDirectory(Path.Combine(folder, Guid.NewGuid().ToString("N")));
+        try
+        {
+            var snapshot = Path.Combine(work.FullName, name);
+            string digest;
+            await using (var copy = File.Create(snapshot))
+            {
+                await using (var source = File.Open(sourceFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    await source.CopyToAsync(copy);
+                copy.Position = 0;
+                digest = Convert.ToHexStringLower(await SHA256.HashDataAsync(copy));
+            }
+
+            var cached = Path.Combine(folder, digest + ".pdf");
+            if (File.Exists(cached)) return cached;
+            var completion = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var active = ActiveConversions.GetOrAdd(cached, completion.Task);
+            if (active != completion.Task) return await active;
+            try
+            {
+                if (!File.Exists(cached))
+                {
+                    var output = Path.ChangeExtension(snapshot, ".pdf");
+                    var result = await convert(snapshot, work.FullName, output);
+                    if (result is null || !File.Exists(output) || new FileInfo(output).Length == 0)
+                    {
+                        completion.SetResult(null);
+                        return null;
+                    }
+                    try { File.Move(output, cached); }
+                    catch (IOException) when (File.Exists(cached)) { }
+                }
+                completion.SetResult(cached);
+            }
+            catch (Exception ex) { completion.SetException(ex); }
+            finally { ActiveConversions.TryRemove(cached, out _); }
+            return await active;
+        }
+        finally { work.Delete(recursive: true); }
     }
 
     private static async Task<string?> ConvertToPdfAsync(string sourceFilePath, string previewDir, string expectedPdfPath)
@@ -105,9 +136,9 @@ public static class PdfConversionService
                 return null;
             }
 
-            var stdout = await process.StandardOutput.ReadToEndAsync();
-            var stderr = await process.StandardError.ReadToEndAsync();
-
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            var stdoutTask = process.StandardOutput.ReadToEndAsync(deadline.Token);
+            var stderrTask = process.StandardError.ReadToEndAsync(deadline.Token);
             // Wait up to 60 seconds for conversion
             bool completed;
             try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(60)); completed = true; }
@@ -116,9 +147,12 @@ public static class PdfConversionService
             if (!completed)
             {
                 _lastError = "LibreOffice conversion timed out after 60 seconds";
-                try { process.Kill(); } catch { }
+                if (!process.HasExited) process.Kill(entireProcessTree: true);
                 return null;
             }
+
+            var stdout = await stdoutTask;
+            var stderr = await stderrTask;
 
             if (process.ExitCode != 0)
             {
@@ -126,20 +160,6 @@ public static class PdfConversionService
                 return null;
             }
 
-            // LibreOffice names the output based on the source filename's basename
-            var sourceNameWithoutExt = Path.GetFileNameWithoutExtension(sourceFilePath);
-            var generatedPdfPath = Path.Combine(previewDir, sourceNameWithoutExt + ".pdf");
-
-            if (File.Exists(generatedPdfPath))
-            {
-                // If the generated name differs from expected, rename it
-                if (generatedPdfPath != expectedPdfPath && !File.Exists(expectedPdfPath))
-                    File.Move(generatedPdfPath, expectedPdfPath);
-
-                return File.Exists(expectedPdfPath) ? expectedPdfPath : generatedPdfPath;
-            }
-
-            // Check if the expected path exists (in case names matched)
             if (File.Exists(expectedPdfPath))
                 return expectedPdfPath;
 

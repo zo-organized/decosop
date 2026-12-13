@@ -265,8 +265,9 @@ void MapFileApi<TFile>(string module, Library.Domain.LibraryArea area, Func<stri
     });
 
     // PDF preview — converts via LibreOffice on first access, then caches
-    app.MapGet($"/api/{module}/{{id:int}}/preview-pdf", async (int id, AppDbContext db, DecoSOP.Components.Library.RetiredSopCheck retired) =>
+    app.MapGet($"/api/{module}/{{id:int}}/preview-pdf", async (HttpContext http, int id, AppDbContext db, DecoSOP.Components.Library.RetiredSopCheck retired) =>
     {
+        http.Response.Headers.CacheControl = "no-store";
         if (await retired.IsRetiredFileAsync(area, id)) return RetiredSop();
         var doc = await db.Set<TFile>().FindAsync(id);
         var path = doc is null ? null : Resolve(doc);

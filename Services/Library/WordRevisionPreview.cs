@@ -17,8 +17,8 @@ public enum RevisionPreviewStatus
 /// <summary>
 /// A PDF of one exact revision of a Word original, for the Word change screen (spec §6.6): the
 /// reviewer decides on a fingerprint, so what they read must be the bytes with that fingerprint.
-/// The ordinary file preview is kept per file name and can be older than the file; this one is made
-/// from, and kept under, the fingerprint itself.
+/// The ordinary file preview shows whatever the file holds now; this one is only ever made from the
+/// revision asked for.
 /// </summary>
 public sealed class WordRevisionPreview(WordRevisionReader reader, Func<string, string, Task<string?>> makePdf)
 {
@@ -39,8 +39,6 @@ public sealed class WordRevisionPreview(WordRevisionReader reader, Func<string, 
             var name = $"word-revision-{revision.Sha256}{Path.GetExtension(revision.FileName)}";
             var copy = Path.Combine(dir.FullName, name);
             await File.WriteAllBytesAsync(copy, bytes, ct);
-            // The name is the content, so a PDF already made for it is never out of date.
-            File.SetLastWriteTimeUtc(copy, new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc));
             // LibreOffice's first start on a server can fail while it sets itself up: try once more.
             var pdf = await makePdf(copy, name) ?? await makePdf(copy, name);
             return pdf is null ? (RevisionPreviewStatus.NotConverted, null) : (RevisionPreviewStatus.Ready, pdf);
