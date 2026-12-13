@@ -1,5 +1,3 @@
-using Sop.Application.Abstractions;
-
 namespace DecoSOP.Services.Library;
 
 public enum RevisionPreviewStatus
@@ -22,24 +20,23 @@ public enum RevisionPreviewStatus
 /// The ordinary file preview is kept per file name and can be older than the file; this one is made
 /// from, and kept under, the fingerprint itself.
 /// </summary>
-public sealed class WordRevisionPreview(CatalogSourceFiles files, Func<string, string, Task<string?>> makePdf)
+public sealed class WordRevisionPreview(WordRevisionReader reader, Func<string, string, Task<string?>> makePdf)
 {
-    public WordRevisionPreview(CatalogSourceFiles files) : this(files, PdfConversionService.GetOrCreatePdfAsync) { }
+    public WordRevisionPreview(WordRevisionReader reader) : this(reader, PdfConversionService.GetOrCreatePdfAsync) { }
 
     /// <summary>Whether this server can show Word files as PDF at all (LibreOffice).</summary>
     public static bool IsSupported => PdfConversionService.IsLibreOfficeAvailable();
 
     public async Task<(RevisionPreviewStatus Status, string? PdfPath)> GetPdfAsync(int catalogId, string wordHash, CancellationToken ct = default)
     {
-        var (source, bytes, fileName) = await files.ReadAsync(catalogId, ct);
-        if (bytes is null) return (RevisionPreviewStatus.Unavailable, null);
-        if (!global::Sop.Domain.SopRecord.SameHash(source.Sha256, wordHash)) return (RevisionPreviewStatus.ChangedAgain, null);
+        var revision = await reader.ReadAsync(catalogId, wordHash, ct);
+        if (revision.Bytes is not { } bytes) return (revision.Status, null);
 
         // Convert a private copy of exactly these bytes: the original may be saved again meanwhile.
         var dir = Directory.CreateTempSubdirectory("decosop-revision-");
         try
         {
-            var name = $"word-revision-{source.Sha256}{Path.GetExtension(fileName)}";
+            var name = $"word-revision-{revision.Sha256}{Path.GetExtension(revision.FileName)}";
             var copy = Path.Combine(dir.FullName, name);
             await File.WriteAllBytesAsync(copy, bytes, ct);
             // The name is the content, so a PDF already made for it is never out of date.

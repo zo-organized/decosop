@@ -43,7 +43,8 @@
                     @rev.SourceRelativePath (fingerprint @rev.Observed.Hash?[..12]…).
                     @if (Vm.WordDownloadHref is { } download)
                     {
-                        <a href="@download">Download it to open in Word</a>
+                        @* A new tab: if the file changed again, the message must not replace unsaved edits here. *@
+                        <a href="@download" target="_blank" rel="noopener">Download this Word revision</a>
                     }
                 </p>
                 @if (Vm.WordPreviewSrc is { } src)
