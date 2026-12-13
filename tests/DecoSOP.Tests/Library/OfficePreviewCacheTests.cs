@@ -69,5 +69,23 @@ public sealed class OfficePreviewCacheTests : IDisposable
         Assert.Equal("second", File.ReadAllText((await Preview(name))!));
     }
 
+    [Fact]
+    public async Task WriterCanKeepOriginalOpenAcrossCacheMissAndHit()
+    {
+        const string name = "Surgery/Live.docx";
+        var path = Write(name, "first");
+        using var writer = File.Open(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+        var first = await Preview(name);
+        Assert.Equal("first", File.ReadAllText(first!));
+        Assert.Equal(first, await Preview(name));
+        Assert.Equal(1, conversions);
+
+        writer.Write("other"u8);
+        writer.Flush();
+        var second = await Preview(name);
+        Assert.Equal("other", File.ReadAllText(second!));
+        Assert.Equal(2, conversions);
+    }
+
     public void Dispose() => root.Delete(recursive: true);
 }
