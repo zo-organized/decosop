@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using System.Diagnostics;
 
 namespace DecoSOP.Services;
@@ -12,8 +13,11 @@ public static class PdfConversionService
     private static readonly HashSet<string> ConvertibleExtensions =
         [".doc", ".docx", ".xlsx", ".xls", ".ppt", ".pptx", ".odt", ".ods", ".odp", ".rtf"];
 
-    // Track in-progress conversions to avoid duplicate work
-    private static readonly ConcurrentDictionary<string, Task<string?>> ActiveConversions = new();
+    private static readonly ConcurrentDictionary<string, Lazy<Task<string?>>> ActiveConversions = new();
+
+    // One LibreOffice at a time: two on the same user profile make the second fail. A profile of its
+    // own for each run would avoid that too, but doubles the time every preview takes.
+    private static readonly SemaphoreSlim OneConversion = new(1, 1);
 
     private static string? _sofficePath;
     private static string? _lastError;
@@ -32,35 +36,68 @@ public static class PdfConversionService
     /// </summary>
     public static async Task<string?> GetOrCreatePdfAsync(string sourceFilePath, string storedFileName)
     {
-        var previewDir = GetPreviewDirectory();
-        // Flatten subdirectory separators so all previews go in a single flat directory
-        var flatName = storedFileName.Replace('/', '_').Replace('\\', '_');
-        var pdfFileName = Path.ChangeExtension(flatName, ".pdf");
-        var pdfPath = Path.Combine(previewDir, pdfFileName);
-
-        // Return cached PDF if it exists and is newer than the source
-        if (File.Exists(pdfPath))
-        {
-            var sourceTime = File.GetLastWriteTimeUtc(sourceFilePath);
-            var pdfTime = File.GetLastWriteTimeUtc(pdfPath);
-            if (pdfTime >= sourceTime)
-                return pdfPath;
-        }
-
-        // Use ConcurrentDictionary to ensure only one conversion per file at a time
-        var task = ActiveConversions.GetOrAdd(pdfPath, _ => ConvertToPdfAsync(sourceFilePath, previewDir, pdfPath));
-
         try
         {
-            return await task;
+            return await GetOrCreatePdfAsync(sourceFilePath, storedFileName, GetPreviewDirectory(), ConvertToPdfAsync);
         }
-        finally
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            ActiveConversions.TryRemove(pdfPath, out _);
+            _lastError = $"Cannot prepare PDF preview: {ex.Message}";
+            return null;
+        }
+    }
+
+    internal static async Task<string?> GetOrCreatePdfAsync(string sourceFilePath, string storedFileName,
+        string previewDir, Func<string, string, string, Task<string?>> convert)
+    {
+        // Keep the read handle while hashing and taking the snapshot. A sync or Office save
+        // cannot replace the bytes between those steps on Windows.
+        await using var source = File.Open(sourceFilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var digest = Convert.ToHexStringLower(await SHA256.HashDataAsync(source));
+        var name = Path.GetFileName(sourceFilePath);
+        var identity = System.Text.Encoding.UTF8.GetBytes(storedFileName.Replace('\\', '/') + "\0" + name);
+        var folder = Path.Combine(previewDir, Convert.ToHexStringLower(SHA256.HashData(identity)));
+        var cached = Path.Combine(folder, digest + ".pdf");
+        if (File.Exists(cached)) return cached;
+
+        var conversion = ActiveConversions.GetOrAdd(cached, _ => new Lazy<Task<string?>>(ConvertSnapshotAsync));
+        try { return await conversion.Value; }
+        finally { ActiveConversions.TryRemove(new KeyValuePair<string, Lazy<Task<string?>>>(cached, conversion)); }
+
+        async Task<string?> ConvertSnapshotAsync()
+        {
+            if (File.Exists(cached)) return cached;
+            Directory.CreateDirectory(folder);
+            var work = Directory.CreateDirectory(Path.Combine(folder, Guid.NewGuid().ToString("N")));
+            try
+            {
+                var snapshot = Path.Combine(work.FullName, name);
+                source.Position = 0;
+                await using (var copy = File.Create(snapshot))
+                    await source.CopyToAsync(copy);
+                source.Close();
+
+                var output = Path.ChangeExtension(snapshot, ".pdf");
+                var result = await convert(snapshot, work.FullName, output);
+                if (result is null || !File.Exists(output) || new FileInfo(output).Length == 0)
+                    return null;
+                // The immutable PDF becomes visible only after the converter finishes.
+                try { File.Move(output, cached); }
+                catch (IOException) when (File.Exists(cached)) { }
+                return cached;
+            }
+            finally { work.Delete(recursive: true); }
         }
     }
 
     private static async Task<string?> ConvertToPdfAsync(string sourceFilePath, string previewDir, string expectedPdfPath)
+    {
+        await OneConversion.WaitAsync();
+        try { return await RunConversionAsync(sourceFilePath, previewDir, expectedPdfPath); }
+        finally { OneConversion.Release(); }
+    }
+
+    private static async Task<string?> RunConversionAsync(string sourceFilePath, string previewDir, string expectedPdfPath)
     {
         var soffice = FindSoffice();
         if (soffice is null)
@@ -77,9 +114,6 @@ public static class PdfConversionService
                 return null;
             }
 
-            // LibreOffice needs a unique user profile when running multiple instances
-            var profileDir = Path.Combine(Path.GetTempPath(), $"libreoffice_convert_{Guid.NewGuid():N}");
-
             var psi = new ProcessStartInfo
             {
                 FileName = soffice,
@@ -87,11 +121,7 @@ public static class PdfConversionService
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
-                CreateNoWindow = true,
-                Environment =
-                {
-                    ["UserInstallation"] = $"file:///{profileDir.Replace('\\', '/')}"
-                }
+                CreateNoWindow = true
             };
 
             using var process = Process.Start(psi);
@@ -101,23 +131,23 @@ public static class PdfConversionService
                 return null;
             }
 
-            var stdout = await process.StandardOutput.ReadToEndAsync();
-            var stderr = await process.StandardError.ReadToEndAsync();
-
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            var stdoutTask = process.StandardOutput.ReadToEndAsync(deadline.Token);
+            var stderrTask = process.StandardError.ReadToEndAsync(deadline.Token);
             // Wait up to 60 seconds for conversion
             bool completed;
             try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(60)); completed = true; }
             catch (TimeoutException) { completed = false; }
 
-            // Clean up temp profile
-            try { if (Directory.Exists(profileDir)) Directory.Delete(profileDir, true); } catch { }
-
             if (!completed)
             {
                 _lastError = "LibreOffice conversion timed out after 60 seconds";
-                try { process.Kill(); } catch { }
+                if (!process.HasExited) process.Kill(entireProcessTree: true);
                 return null;
             }
+
+            var stdout = await stdoutTask;
+            var stderr = await stderrTask;
 
             if (process.ExitCode != 0)
             {
@@ -125,20 +155,6 @@ public static class PdfConversionService
                 return null;
             }
 
-            // LibreOffice names the output based on the source filename's basename
-            var sourceNameWithoutExt = Path.GetFileNameWithoutExtension(sourceFilePath);
-            var generatedPdfPath = Path.Combine(previewDir, sourceNameWithoutExt + ".pdf");
-
-            if (File.Exists(generatedPdfPath))
-            {
-                // If the generated name differs from expected, rename it
-                if (generatedPdfPath != expectedPdfPath && !File.Exists(expectedPdfPath))
-                    File.Move(generatedPdfPath, expectedPdfPath);
-
-                return File.Exists(expectedPdfPath) ? expectedPdfPath : generatedPdfPath;
-            }
-
-            // Check if the expected path exists (in case names matched)
             if (File.Exists(expectedPdfPath))
                 return expectedPdfPath;
 
