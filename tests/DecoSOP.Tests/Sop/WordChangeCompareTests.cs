@@ -72,6 +72,11 @@ public sealed class WordChangeCompareTests : IDisposable
         var (_, file) = await OfficialWithChangedWordAsync();
         var preview = new WordRevisionPreview(Files, (_, _) => Task.FromResult<string?>(null));
         Assert.Equal((RevisionPreviewStatus.NotConverted, null), await preview.GetPdfAsync(file, SourceHash.Of(Changed)));
+
+        // A first failure alone is tried once more.
+        var tries = 0;
+        var second = new WordRevisionPreview(Files, (_, _) => Task.FromResult(++tries == 1 ? null : "made.pdf"));
+        Assert.Equal((RevisionPreviewStatus.Ready, "made.pdf"), await second.GetPdfAsync(file, SourceHash.Of(Changed)));
     }
 
     private async Task<(SopRecord Sop, int File)> OfficialWithChangedWordAsync()

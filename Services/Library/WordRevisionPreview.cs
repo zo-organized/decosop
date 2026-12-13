@@ -44,7 +44,8 @@ public sealed class WordRevisionPreview(CatalogSourceFiles files, Func<string, s
             await File.WriteAllBytesAsync(copy, bytes, ct);
             // The name is the content, so a PDF already made for it is never out of date.
             File.SetLastWriteTimeUtc(copy, new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc));
-            var pdf = await makePdf(copy, name);
+            // LibreOffice's first start on a server can fail while it sets itself up: try once more.
+            var pdf = await makePdf(copy, name) ?? await makePdf(copy, name);
             return pdf is null ? (RevisionPreviewStatus.NotConverted, null) : (RevisionPreviewStatus.Ready, pdf);
         }
         finally

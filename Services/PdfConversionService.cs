@@ -15,6 +15,10 @@ public static class PdfConversionService
     // Track in-progress conversions to avoid duplicate work
     private static readonly ConcurrentDictionary<string, Task<string?>> ActiveConversions = new();
 
+    // One LibreOffice at a time: two on the same user profile make the second fail. A profile of its
+    // own for each run would avoid that too, but doubles the time every preview takes.
+    private static readonly SemaphoreSlim OneConversion = new(1, 1);
+
     private static string? _sofficePath;
     private static string? _lastError;
 
@@ -62,6 +66,13 @@ public static class PdfConversionService
 
     private static async Task<string?> ConvertToPdfAsync(string sourceFilePath, string previewDir, string expectedPdfPath)
     {
+        await OneConversion.WaitAsync();
+        try { return await RunConversionAsync(sourceFilePath, previewDir, expectedPdfPath); }
+        finally { OneConversion.Release(); }
+    }
+
+    private static async Task<string?> RunConversionAsync(string sourceFilePath, string previewDir, string expectedPdfPath)
+    {
         var soffice = FindSoffice();
         if (soffice is null)
         {
@@ -77,9 +88,6 @@ public static class PdfConversionService
                 return null;
             }
 
-            // LibreOffice needs a unique user profile when running multiple instances
-            var profileDir = Path.Combine(Path.GetTempPath(), $"libreoffice_convert_{Guid.NewGuid():N}");
-
             var psi = new ProcessStartInfo
             {
                 FileName = soffice,
@@ -87,11 +95,7 @@ public static class PdfConversionService
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
-                CreateNoWindow = true,
-                Environment =
-                {
-                    ["UserInstallation"] = $"file:///{profileDir.Replace('\\', '/')}"
-                }
+                CreateNoWindow = true
             };
 
             using var process = Process.Start(psi);
@@ -108,9 +112,6 @@ public static class PdfConversionService
             bool completed;
             try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(60)); completed = true; }
             catch (TimeoutException) { completed = false; }
-
-            // Clean up temp profile
-            try { if (Directory.Exists(profileDir)) Directory.Delete(profileDir, true); } catch { }
 
             if (!completed)
             {

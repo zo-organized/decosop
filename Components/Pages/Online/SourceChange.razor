@@ -48,7 +48,7 @@
                 </p>
                 @if (Vm.WordPreviewSrc is { } src)
                 {
-                    <iframe src="@src" class="word-compare-frame" title="The changed Word file"></iframe>
+                    <iframe src="@(src + "#navpanes=0&view=FitH")" class="word-compare-frame" title="The changed Word file"></iframe>
                 }
                 else
                 {
