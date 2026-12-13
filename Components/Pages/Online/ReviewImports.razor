@@ -18,7 +18,7 @@
     {
         <p class="text-muted small">
             Go-live has happened. Only SOPs held back at the go/no-go are still here: review each one, then publish it on its own.
-            Until then staff keep reading its Word file.
+            Until then staff keep reading its Word file. If the Word file changes, re-import it and review it again.
         </p>
     }
     else
@@ -102,6 +102,10 @@
                                 {
                                     <button class="btn btn-sm btn-success" disabled="@Vm.Busy" @onclick="() => Vm.MarkReviewedAsync(r)">Mark reviewed</button>
                                 }
+                                @if (Vm.CanReimport(r))
+                                {
+                                    <button class="btn btn-sm btn-outline-primary" disabled="@Vm.Busy" @onclick="() => ReimportAsync(r)">Re-import Word file</button>
+                                }
                                 @if (Vm.CanPublish(r))
                                 {
                                     <button class="btn btn-sm btn-primary" disabled="@Vm.Busy" @onclick="() => PublishAsync(r)">Publish</button>
@@ -141,6 +145,12 @@
     {
         if (!await JS.InvokeAsync<bool>("confirm", ReviewImportsViewModel.NotSopQuestion(r))) return;
         await Vm.MarkNotSopAsync(r);
+    }
+
+    private async Task ReimportAsync(global::Sop.Application.Queries.GetReviewImports.ReviewImportRow r)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", ReviewImportsViewModel.ReimportQuestion(r))) return;
+        await Vm.ReimportAsync(r);
     }
 
     private async Task PublishAsync(global::Sop.Application.Queries.GetReviewImports.ReviewImportRow r)

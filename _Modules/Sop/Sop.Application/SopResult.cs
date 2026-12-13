@@ -54,6 +54,8 @@ public static class SopMessages
     public const string WordChangedSinceShown = "The Word file changed since this screen showed it. Refresh and look again.";
     public const string WordChangedSinceConversion =
         "The Word file is not the one this working copy was converted from. Run the importer to convert it again, then review it.";
+    public const string HeldBackWordChanged =
+        "The Word file changed since this working copy was converted from it. Re-import the Word file, then review it.";
 
     public static string Problem(SourceProblem problem) => problem switch
     {

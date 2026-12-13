@@ -41,12 +41,9 @@ public sealed class RecheckWordSourceCommandHandler(ISopUnitOfWork uow, TimeProv
         // earlier version stays in the page's history, so a reviewer's hand fixes can be copied across.
         var page = await scope.Pages.GetPageAsync(sop.PageId, ct)
                    ?? throw new InvalidOperationException("This SOP's working copy no longer exists.");
-        var saved = await scope.Pages.SavePageAsync(page.PageId, page.SectionId, page.Title, command.ConvertedHtml,
-            page.Version, overwrite: false, FlaggedBy, ct);
+        var saved = await SopReconverting.ReconvertAsync(scope, sop, page, command.ConvertedHtml, command.Sha256, now, FlaggedBy, ct);
         if (saved.Status != PageSaveStatus.Saved)
             throw new InvalidOperationException("The working copy changed while it was being converted again. Run the importer again.");
-        sop.Reconverted(command.Sha256, now, FlaggedBy);
-        await scope.Sops.UpdateAsync(sop, ct);
         await scope.CommitAsync(ct);
         return WordSourceRecheck.ChangedConvertedAgain;
     }

@@ -206,7 +206,8 @@ public sealed class SopRecord : BaseEntity
     }
 
     /// <summary>
-    /// A changed Word source was converted again into the same page before go-live (§6.7): the
+    /// A changed Word source was converted again into the same page before the SOP was published
+    /// (by the importer before go-live, §6.7, or as a named holdback's re-import after it): the
     /// new fingerprint is recorded, any review is cleared, and the SOP needs another review.
     /// <see cref="SourceHash"/> is kept.
     /// </summary>

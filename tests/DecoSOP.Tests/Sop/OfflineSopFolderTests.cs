@@ -40,7 +40,8 @@ public sealed class OfflineSopFolderTests : IDisposable
             .AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection([new("Archive:Root", ArchiveRoot)]).Build())
             .AddSingleton<IDbContextFactory<AppDbContext>>(_b.CatalogDb)
             .AddSingleton<IArchiveLocations, ArchiveFolder>()
-            .AddScoped<ISourceFileCatalog, CatalogSourceFiles>()
+            .AddScoped<CatalogSourceFiles>()
+            .AddScoped<ISourceFileCatalog>(sp => sp.GetRequiredService<CatalogSourceFiles>())
             .BuildServiceProvider();
     }
 

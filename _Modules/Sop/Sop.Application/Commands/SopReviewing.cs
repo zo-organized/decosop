@@ -44,9 +44,11 @@ internal sealed class SopReviewing(ISopUnitOfWork uow, ISopReader reader, ISourc
         {
             sop.RecordSourceProblem(problem, now);
             await scope.Sops.UpdateAsync(sop, ct);
+            var closed = await scope.Sops.GetMigrationClosureAsync(ct) is not null;   // then this is a holdback: re-import, not the importer
             await scope.CommitAsync(ct);
             return problem == SourceProblem.Changed
-                ? new SopResult(SopOutcome.SourceCheckFailed, SopMessages.WordChangedSinceConversion, SopId: sopId, Problem: problem)
+                ? new SopResult(SopOutcome.SourceCheckFailed, closed ? SopMessages.HeldBackWordChanged : SopMessages.WordChangedSinceConversion,
+                    SopId: sopId, Problem: problem)
                 : SopResult.SourceFailed(problem, sopId);
         }
 

@@ -98,7 +98,9 @@ builder.Services.AddSopModule(DecoSOP.Data.BinderDatabase.ConnectionString(onlin
 builder.Services.AddSingleton<Sop.Infrastructure.Persistence.ISopPageStoreFactory, DecoSOP.Services.Library.BinderSopPageStoreFactory>();
 builder.Services.AddSingleton<Sop.Application.Abstractions.ISopPageDirectory, DecoSOP.Services.Library.BinderSopPageDirectory>();
 builder.Services.AddSingleton<Sop.Application.Abstractions.ISopNotifier, DecoSOP.Services.Library.SopNotifier>();
-builder.Services.AddScoped<Sop.Application.Abstractions.ISourceFileCatalog, DecoSOP.Services.Library.CatalogSourceFiles>();
+builder.Services.AddScoped<DecoSOP.Services.Library.CatalogSourceFiles>();
+builder.Services.AddScoped<Sop.Application.Abstractions.ISourceFileCatalog>(sp => sp.GetRequiredService<DecoSOP.Services.Library.CatalogSourceFiles>());
+builder.Services.AddScoped<Sop.Application.Abstractions.IWordSourceConverter, DecoSOP.Services.Library.CatalogWordConverter>();
 builder.Services.AddSingleton<Sop.Application.Abstractions.IArchiveLocations, DecoSOP.Services.Library.ArchiveFolder>();
 builder.Services.AddScoped<DecoSOP.Services.Library.CurrentProfile>();
 builder.Services.AddScoped<DecoSOP.Services.Library.LibraryPageWriter>();

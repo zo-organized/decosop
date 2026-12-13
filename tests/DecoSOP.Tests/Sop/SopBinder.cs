@@ -84,6 +84,8 @@ internal sealed class SopBinder : IDisposable
     public MarkNotSopCommandHandler NotSop => new(Uow, Notify, TimeProvider.System);
     public PublishReviewedSopsCommandHandler Publish => new(Uow, Reader, Catalog, Notify, TimeProvider.System);
     public PublishHeldBackSopCommandHandler PublishHeldBack => new(Uow, Reader, Catalog, Notify, TimeProvider.System);
+    public global::Sop.Application.Commands.ReimportHeldBackSop.ReimportHeldBackSopCommandHandler Reimport => new(Uow, Reader,
+        new CatalogWordConverter(new CatalogSourceFiles(CatalogDb, () => Root), Microsoft.Extensions.Logging.Abstractions.NullLogger<CatalogWordConverter>.Instance), Notify, TimeProvider.System);
     public RecheckWordSourceCommandHandler Recheck => new(Uow, TimeProvider.System);
     public BinderSopPageDirectory PageDirectory => new(Online);
     public global::Sop.Application.Commands.PrepareArchiveBatch.PrepareArchiveBatchCommandHandler PrepareArchive => new(Uow, Reader, Catalog, TimeProvider.System);

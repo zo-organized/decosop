@@ -17,6 +17,7 @@ using Sop.Application.Commands.MarkSopsReviewedInSection;
 using Sop.Application.Commands.PublishHeldBackSop;
 using Sop.Application.Commands.PublishReviewedSops;
 using Sop.Application.Commands.RecheckWordSource;
+using Sop.Application.Commands.ReimportHeldBackSop;
 using Sop.Application.Commands.RestoreSopVersion;
 using Sop.Application.Commands.RetireSop;
 using Sop.Application.Commands.SaveSopPage;
@@ -43,7 +44,7 @@ public static class DependencyInjection
     /// <summary>
     /// Registers the Sop module: its database access and every command and query handler.
     /// The host must also register the ports this module asks for — <see cref="ISopPageStoreFactory"/>,
-    /// <see cref="ISopPageDirectory"/>, <see cref="ISourceFileCatalog"/>, <see cref="IArchiveLocations"/> and <see cref="ISopNotifier"/>.
+    /// <see cref="ISopPageDirectory"/>, <see cref="ISourceFileCatalog"/>, <see cref="IWordSourceConverter"/>, <see cref="IArchiveLocations"/> and <see cref="ISopNotifier"/>.
     /// </summary>
     public static IServiceCollection AddSopModule(this IServiceCollection services, string binderConnectionString)
     {
@@ -62,6 +63,7 @@ public static class DependencyInjection
         services.AddScoped<ICommandHandler<MarkNotSopCommand, SopResult>, MarkNotSopCommandHandler>();
         services.AddScoped<ICommandHandler<PublishReviewedSopsCommand, PublishResult>, PublishReviewedSopsCommandHandler>();
         services.AddScoped<ICommandHandler<PublishHeldBackSopCommand, SopResult>, PublishHeldBackSopCommandHandler>();
+        services.AddScoped<ICommandHandler<ReimportHeldBackSopCommand, SopResult>, ReimportHeldBackSopCommandHandler>();
         services.AddScoped<ICommandHandler<FlagImportedSopCommand, SopResult>, FlagImportedSopCommandHandler>();
         services.AddScoped<ICommandHandler<ImportWordSopCommand, SopResult>, ImportWordSopCommandHandler>();
         services.AddScoped<ICommandHandler<RecheckWordSourceCommand, WordSourceRecheck>, RecheckWordSourceCommandHandler>();

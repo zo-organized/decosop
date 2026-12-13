@@ -19,6 +19,19 @@ public interface ISourceFileCatalog
     Task<SourceFileHash> HashAsync(int catalogId, CancellationToken ct = default);
 }
 
+/// <summary>
+/// A Word original converted to page content. <see cref="Source"/> names exactly the bytes converted;
+/// <see cref="Html"/> is null when the file could not be read or converted.
+/// </summary>
+public sealed record WordConversion(SourceFileHash Source, string? Html);
+
+/// <summary>Converts a Word original to the Binder's house style, as the importer does. Implemented by the host.</summary>
+public interface IWordSourceConverter
+{
+    /// <summary>Reads and converts the file the catalog ID currently points at. Slow: call it outside a write scope.</summary>
+    Task<WordConversion> ConvertAsync(int catalogId, CancellationToken ct = default);
+}
+
 /// <summary>Whether a Word original is still in the synced SOP folder.</summary>
 public enum SourcePresence
 {

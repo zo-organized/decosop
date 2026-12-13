@@ -199,31 +199,10 @@ public static class WordImporter
         int imported = 0, refreshed = 0, skipped = 0, failed = 0;
         var clock = Stopwatch.StartNew();
 
-        using var docConverter = new LegacyDocConverter();
-
         // Converts exactly these bytes (the ones hashed) to the Binder's sanitised house style.
+        using var converter = new WordPageConverter();
         (string Html, IReadOnlyList<string> Warnings) Convert(byte[] bytes, Candidate c)
-        {
-            var snapshot = docConverter.Snapshot(bytes, Path.GetExtension(c.FullPath));
-            var docxPath = Path.GetExtension(c.FullPath).Equals(".doc", StringComparison.OrdinalIgnoreCase)
-                ? docConverter.ToDocx(snapshot)
-                : snapshot;
-
-            var (docx, colorStyleMap) = WordColors.Tag(docxPath);
-            Mammoth.IResult<string> converted;
-            using (docx)
-            {
-                var converter = new Mammoth.DocumentConverter();
-                if (colorStyleMap.Length > 0) converter = converter.AddStyleMap(colorStyleMap);
-                converted = converter.ConvertToHtml(docx);
-            }
-            foreach (var temp in new[] { snapshot, docxPath }.Distinct())
-                try { File.Delete(temp); } catch (IOException) { }   // the rest go with the temp folder
-            var html = OnlineHtml.Sanitize(ApplyHouseStyle(converted.Value, c.Title));
-            if (html.Length > OnlineHtml.MaxHtmlChars)
-                throw new InvalidOperationException("Converted page is larger than the binder allows");
-            return (html, converted.Warnings.Select(w => w.ToString() ?? "").ToList());
-        }
+            => converter.Convert(bytes, Path.GetExtension(c.FullPath), c.Title);
 
         for (var i = 0; i < candidates.Count; i++)
         {
@@ -346,9 +325,7 @@ public static class WordImporter
             {
                 var name = Path.GetFileName(f);
                 if (WordImportRules.SkipFile(name)) continue;
-                var title = Path.GetFileNameWithoutExtension(name).Trim();
-                if (title.Length > 200) title = title[..200];
-                list.Add(new Candidate(f, chain.ToList(), title));
+                list.Add(new Candidate(f, chain.ToList(), TitleOf(name)));
             }
 
             foreach (var d in subdirs.OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
@@ -402,6 +379,13 @@ public static class WordImporter
         }
 
         return body.InnerHtml;
+    }
+
+    /// <summary>A Word file's page title: its file name.</summary>
+    internal static string TitleOf(string fileName)
+    {
+        var title = Path.GetFileNameWithoutExtension(fileName).Trim();
+        return title.Length > 200 ? title[..200] : title;
     }
 
     private static string Normalize(string s)

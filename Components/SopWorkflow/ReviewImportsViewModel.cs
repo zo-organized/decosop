@@ -6,6 +6,7 @@ using Sop.Application.Commands.MarkNotSop;
 using Sop.Application.Commands.MarkSopReviewed;
 using Sop.Application.Commands.MarkSopsReviewedInSection;
 using Sop.Application.Commands.PublishHeldBackSop;
+using Sop.Application.Commands.ReimportHeldBackSop;
 using Sop.Application.Queries.GetReviewImports;
 using Sop.Domain;
 
@@ -17,8 +18,8 @@ public sealed record ReviewSectionGroup(int? SectionId, string Name, IReadOnlyLi
 /// <summary>
 /// Review imports (§6.1, Appendix A 4.02–4.06, 4.10): the only place an unpublished working copy
 /// is opened or edited. Before go-live: Mark reviewed (one SOP, or the Imported SOPs of a section),
-/// Flag, Not an SOP. After go-live only named holdbacks are here: review, then Publish, one at a
-/// time. Every action sends exactly what the screen showed (page version, Word fingerprint), so a
+/// Flag, Not an SOP. After go-live only named holdbacks are here: re-import a changed Word file,
+/// review, then Publish, one at a time. Every action sends exactly what the screen showed (page version, Word fingerprint), so a
 /// change in between is refused, not overwritten. A workflow boundary, not access control.
 /// </summary>
 public sealed class ReviewImportsViewModel(
@@ -28,6 +29,7 @@ public sealed class ReviewImportsViewModel(
     ICommandHandler<FlagImportedSopCommand, SopResult> flag,
     ICommandHandler<MarkNotSopCommand, SopResult> notSop,
     ICommandHandler<PublishHeldBackSopCommand, SopResult> publishHeldBack,
+    ICommandHandler<ReimportHeldBackSopCommand, SopResult> reimport,
     CurrentProfile profile)
 {
     public ReviewImports? Imports { get; private set; }
@@ -60,6 +62,8 @@ public sealed class ReviewImportsViewModel(
     public bool CanFlag(ReviewImportRow r) => r.Sop.State is SopState.Imported or SopState.Reviewed && (!MigrationClosed || r.IsHoldback);
     public bool CanMarkNotSop(ReviewImportRow r) => !MigrationClosed || r.IsHoldback;
     public bool CanPublish(ReviewImportRow r) => MigrationClosed && r.IsHoldback && r.Sop.State == SopState.Reviewed;
+
+    public bool CanReimport(ReviewImportRow r) => MigrationClosed && r.IsHoldback;
 
     /// <summary>The working copy's page in Review imports (the only route that opens it).</summary>
     public static string WorkingCopyHref(ReviewImportRow r) => $"{OfficialCopyLookup.PageHref(r.Sop.PageId)}?review=true";
@@ -111,6 +115,17 @@ public sealed class ReviewImportsViewModel(
         var result = await publishHeldBack.HandleAsync(new PublishHeldBackSopCommand(
             r.Sop.SopId, r.Sop.ReviewedHash ?? "", r.Sop.ReviewedPageVersion ?? 0, await profile.SavedByAsync()));
         return result.Succeeded ? $"\"{r.Title}\" is now the official SOP." : $"\"{r.Title}\" was not published. {result.Message}";
+    });
+
+    public static string ReimportQuestion(ReviewImportRow r)
+        => $"Re-import \"{r.Sop.SourceRelativePath}\"? If the Word file changed, its Binder working copy is converted again and any review is cancelled. Corrections made on the working copy are not carried over; the earlier version stays in the page's history. Staff keep reading the Word file.";
+
+    public Task ReimportAsync(ReviewImportRow r) => RunAsync(async () =>
+    {
+        var result = await reimport.HandleAsync(new ReimportHeldBackSopCommand(
+            r.Sop.SopId, r.Sop.ConvertedHash ?? "", r.PageVersion, await profile.SavedByAsync()));
+        return !result.Succeeded ? $"\"{r.Title}\" was not re-imported. {result.Message}"
+            : result.Message ?? $"\"{r.Title}\" is re-imported. Check the page, then mark it reviewed.";
     });
 
     private async Task RunAsync(Func<Task<string?>> action)
