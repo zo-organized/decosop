@@ -34,15 +34,35 @@
     else
     {
         <p class="small">
-            Word original: <a href="@Vm.WordHref" target="_blank" rel="noopener">@rev.SourceRelativePath</a>
-            (fingerprint @rev.Observed.Hash?[..12]…). Compare it with the official page below, which staff read now.
+            Compare the changed Word file with the official page, which staff read now. Then incorporate the change or decline it.
         </p>
-
-        <h2 class="h6">Incorporate the change</h2>
-        <p class="small text-muted">Edit the official page to match the Word file, then save it as a new official version.</p>
-        <input class="form-control mb-2" @bind="Vm.Title" aria-label="Page title" />
-        <div id="@HostId" class="online-editor-host"></div>
-        <button class="btn btn-primary mt-2" disabled="@(!Vm.CanDecide)" @onclick="IncorporateAsync">Incorporate</button>
+        <div class="word-compare">
+            <section aria-labelledby="word-side">
+                <h2 class="h6" id="word-side">The changed Word file</h2>
+                <p class="small">
+                    @rev.SourceRelativePath (fingerprint @rev.Observed.Hash?[..12]…).
+                    @if (Vm.WordDownloadHref is { } download)
+                    {
+                        <a href="@download">Download it to open in Word</a>
+                    }
+                </p>
+                @if (Vm.WordPreviewSrc is { } src)
+                {
+                    <iframe src="@src" class="word-compare-frame" title="The changed Word file"></iframe>
+                }
+                else
+                {
+                    <p class="small text-muted">This server cannot show Word files here. Download the file and open it in Word beside this page.</p>
+                }
+            </section>
+            <section aria-labelledby="page-side">
+                <h2 class="h6" id="page-side">The official page: incorporate the change</h2>
+                <p class="small text-muted">Edit the official page to match the Word file, then save it as a new official version.</p>
+                <input class="form-control mb-2" @bind="Vm.Title" aria-label="Page title" />
+                <div id="@HostId" class="online-editor-host"></div>
+                <button class="btn btn-primary mt-2" disabled="@(!Vm.CanDecide)" @onclick="IncorporateAsync">Incorporate</button>
+            </section>
+        </div>
 
         <h2 class="h6 mt-4">Or decline it</h2>
         <p class="small text-muted">The official page stays as it is. Say why.</p>

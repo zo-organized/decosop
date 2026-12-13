@@ -100,6 +100,7 @@ builder.Services.AddSingleton<Sop.Application.Abstractions.ISopPageDirectory, De
 builder.Services.AddSingleton<Sop.Application.Abstractions.ISopNotifier, DecoSOP.Services.Library.SopNotifier>();
 builder.Services.AddScoped<DecoSOP.Services.Library.CatalogSourceFiles>();
 builder.Services.AddScoped<Sop.Application.Abstractions.ISourceFileCatalog>(sp => sp.GetRequiredService<DecoSOP.Services.Library.CatalogSourceFiles>());
+builder.Services.AddScoped<DecoSOP.Services.Library.WordRevisionPreview>();
 builder.Services.AddScoped<Sop.Application.Abstractions.IWordSourceConverter, DecoSOP.Services.Library.CatalogWordConverter>();
 builder.Services.AddSingleton<Sop.Application.Abstractions.IArchiveLocations, DecoSOP.Services.Library.ArchiveFolder>();
 builder.Services.AddScoped<DecoSOP.Services.Library.CurrentProfile>();
@@ -278,6 +279,25 @@ void MapFileApi<TFile>(string module, Library.Domain.LibraryArea area, Func<stri
 
 MapFileApi<OfficeDocument>("documents", Library.Domain.LibraryArea.Docs, DocumentService.GetUploadDirectory);
 MapFileApi<SopFile>("sops", Library.Domain.LibraryArea.Sops, SopFileService.GetUploadDirectory);
+
+// The exact Word revision the Word change screen asks a decision on (spec §6.6), as a PDF. The
+// ordinary address /sops/{id} still leads readers to the official page.
+app.MapGet("/api/sops/{id:int}/word-revision/{hash}", async (int id, string hash, DecoSOP.Services.Library.WordRevisionPreview preview,
+    DecoSOP.Components.Library.RetiredSopCheck retired, CancellationToken ct) =>
+{
+    if (await retired.IsRetiredFileAsync(Library.Domain.LibraryArea.Sops, id))
+        return Results.Text("This SOP is retired.", "text/plain", statusCode: StatusCodes.Status410Gone);
+    var (status, pdf) = await preview.GetPdfAsync(id, hash, ct);
+    return status switch
+    {
+        DecoSOP.Services.Library.RevisionPreviewStatus.Ready => Results.File(pdf!, "application/pdf", enableRangeProcessing: true),
+        DecoSOP.Services.Library.RevisionPreviewStatus.ChangedAgain =>
+            Results.Text("The Word file changed again. Reload the page and compare it again.", "text/plain", statusCode: StatusCodes.Status409Conflict),
+        DecoSOP.Services.Library.RevisionPreviewStatus.NotConverted =>
+            Results.Text("The server could not show this Word file. Download it and open it in Word instead.", "text/plain", statusCode: StatusCodes.Status500InternalServerError),
+        _ => Results.Text("The Word file cannot be read right now. Try again later.", "text/plain", statusCode: StatusCodes.Status404NotFound),
+    };
+});
 
 // Database export endpoint
 app.MapGet("/api/settings/export-db", () =>

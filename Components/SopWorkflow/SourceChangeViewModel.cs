@@ -45,7 +45,15 @@ public sealed class SourceChangeViewModel(
 
     public bool CanDecide => Revision is { NeedsDecision: true, Observed.Readable: true } && !Done && !Busy;
 
-    public string WordHref => Revision?.SourceCatalogId is int id ? $"/sops/{id}" : "";
+    /// <summary>
+    /// The Word original itself, as a download. Never <c>/sops/{id}</c>: for an official SOP that
+    /// address leads to the official page, which is what the reviewer is comparing it with.
+    /// </summary>
+    public string? WordDownloadHref => Revision?.SourceCatalogId is int id ? $"/api/sops/{id}/download" : null;
+
+    /// <summary>The exact revision being decided on, shown beside the page; null when this server cannot make PDFs.</summary>
+    public string? WordPreviewSrc => WordRevisionPreview.IsSupported && Revision is { SourceCatalogId: int id, Observed.Hash: { } hash }
+        ? $"/api/sops/{id}/word-revision/{hash}" : null;
 
     public Task IncorporateAsync(string editedHtml) => RunAsync(async () =>
     {
