@@ -11,7 +11,8 @@ public sealed record BinderBackupResult(bool Succeeded, string? BackupPath, stri
 /// the copy is opened on its own and checked (integrity check, then the pages and their history
 /// can be read); only then is it given its final name, and only then are older verified backups
 /// beyond <see cref="BinderBackupOptions.Keep"/> removed. A failed run removes only its own staging
-/// file, so the last good backup is always kept. One run at a time.
+/// file, so the last good backup is always kept. One run at a time. Whatever goes wrong (a network
+/// folder that is not there, an unusable setting), the answer is a failed result, never an exception.
 /// </summary>
 public sealed class BinderBackupRunner(
     string databasePath, BinderBackupOptions options, IReadOnlyList<string> excludedRoots, TimeProvider clock,
@@ -25,15 +26,15 @@ public sealed class BinderBackupRunner(
 
     public async Task<BinderBackupResult> RunAsync(CancellationToken ct = default)
     {
-        if (DestinationProblem() is { } problem) return Failed(problem);
         if (!await OneRun.WaitAsync(0, ct)) return Failed("Another backup is still running.");
         string? staging = null;
         try
         {
+            if (DestinationProblem() is { } problem) return Failed(problem);
             if (!File.Exists(databasePath)) return Failed("The Binder database was not found.");
             Directory.CreateDirectory(options.Folder);
             var needed = new FileInfo(databasePath).Length * 2;
-            if (new DriveInfo(Path.GetPathRoot(Path.GetFullPath(options.Folder))!).AvailableFreeSpace < needed)
+            if (FreeBytes(options.Folder) is { } free && free < needed)
                 return Failed("There is not enough free space in the backup folder.");
 
             var stamp = clock.GetLocalNow().ToString("yyyyMMdd-HHmmss");
@@ -56,7 +57,7 @@ public sealed class BinderBackupRunner(
             staging = null;
             return new(true, final, "Verified backup made.", Prune());
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return Failed($"The backup failed: {ex.Message}");
         }
@@ -118,6 +119,18 @@ public sealed class BinderBackupRunner(
             if (TryDelete(old)) removed.Add(old);
         return removed;
     }
+
+    /// <summary>
+    /// Free space for this user in a folder, on a local drive or a network share (<see cref="DriveInfo"/>
+    /// refuses a \\server\share path). Null when Windows cannot say: the copy itself then decides.
+    /// </summary>
+    internal static long? FreeBytes(string folder)
+        => GetDiskFreeSpaceEx(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar, out var free, out _, out _)
+            ? (long)Math.Min(free, long.MaxValue) : null;
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "GetDiskFreeSpaceExW", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool GetDiskFreeSpaceEx(string directory, out ulong freeForUser, out ulong total, out ulong totalFree);
 
     private static BinderBackupResult Failed(string message) => new(false, null, message, []);
 

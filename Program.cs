@@ -178,6 +178,7 @@ builder.Services.AddSingleton<Func<DecoSOP.Services.Backup.BinderBackupRunner>>(
     sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<DecoSOP.Services.Backup.BinderBackupOptions>>().Value,
     [folderSync.Sop.Root, folderSync.Doc.Root, SopFileService.GetUploadDirectory(), DocumentService.GetUploadDirectory()],
     TimeProvider.System));
+builder.Services.AddSingleton<DecoSOP.Services.Backup.BinderBackupStatus>();
 builder.Services.AddHostedService<DecoSOP.Services.Backup.BinderBackupBackgroundService>();
 
 var app = builder.Build();

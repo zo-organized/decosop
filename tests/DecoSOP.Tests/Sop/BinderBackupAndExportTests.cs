@@ -16,6 +16,7 @@ namespace DecoSOP.Tests.Sop;
 /// The verified Binder backup (Appendix A 4.18) on a real SQLite Binder, the Excel and CSV
 /// downloads (4.14, 4.16), and the archive folder adapter's path rule.
 /// </summary>
+[Collection("binder backup")]
 public sealed class BinderBackupAndExportTests : IDisposable
 {
     private readonly SopBinder _b = new();
