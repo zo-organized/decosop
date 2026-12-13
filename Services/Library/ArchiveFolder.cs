@@ -16,7 +16,11 @@ namespace DecoSOP.Services.Library;
 /// </summary>
 public sealed class ArchiveFolder(Func<string> sopRoot, string? archiveRoot) : IArchiveLocations
 {
-    public ArchiveFolder(IConfiguration config) : this(SopFileService.GetUploadDirectory, config["Archive:Root"]) { }
+    /// <summary>
+    /// As the app registers it: the configured synced SOP folder itself, never a stand-in. When it is
+    /// offline, or none is configured, every original is Unreadable and its entry stays pending.
+    /// </summary>
+    public ArchiveFolder(IConfiguration config) : this(() => SopFileService.SyncRoot ?? "", config["Archive:Root"]) { }
 
     public Task<SourcePresence> SourcePresenceAsync(string sourceRelativePath, CancellationToken ct = default)
         => Task.FromResult(Presence(sopRoot(), sourceRelativePath));
