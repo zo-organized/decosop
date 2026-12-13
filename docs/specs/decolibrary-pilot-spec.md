@@ -223,7 +223,9 @@ keep reading Word.
 no longer offered. An SOP still in Imported, Flagged or Reviewed after go-live was deliberately
 left out at the go/no-go (a **named holdback**) and is listed on the exceptions list. Only a named
 holdback can still be marked reviewed and published, one SOP at a time with the same checks, or
-retired. No other SOP enters this path.
+retired. No other SOP enters this path. If a holdback's Word file changes, the reviewer can
+**re-import that file into the same held-back SOP** (§6.7): it becomes a new page version, any
+earlier review is cancelled, and Word stays official until the SOP is reviewed again and published.
 
 - **Review imports** is an explicit workflow screen listing Imported, Flagged and Reviewed SOPs and
   the exceptions list. It is the **only** place an unpublished working copy can be opened or edited.
@@ -345,9 +347,9 @@ provenance) and `ReviewedHash` (the fingerprint the reviewer checked, used by th
 
 | When | Check | If it fails |
 |---|---|---|
-| **Mark reviewed** (single or section-wide) | Hash matches `ConvertedHash` | Not marked reviewed; goes on the exceptions list. The next importer run converts it again (§6.7). |
+| **Mark reviewed** (single or section-wide) | Hash matches `ConvertedHash` | Not marked reviewed; goes on the exceptions list. Before go-live the next importer run converts it again; after go-live the reviewer re-imports a named holdback (§6.7). |
 | **Publish at go-live** | Hash matches `ReviewedHash` **and** the page is still at `ReviewedPageVersion` | Not published; listed for the go/no-go (§8.4). Staff keep reading that SOP's Word file until it is reviewed and published. |
-| **Before each archive batch** (§8.4) | Hash still matches `ReviewedHash` | **Not moved, and the Binder page stays official.** The Word file stays where it is and goes on the exceptions list. |
+| **Before each archive batch** (§8.4) | Hash still matches the reviewed (or reconciled) hash | **Not moved, and the Binder page stays official.** The Word file stays where it is and goes on the exceptions list. |
 
 **Resolving an Official SOP's changed Word file** (someone edited the Word copy after it was
 reviewed). The reviewer opens the Word file and the page side by side (no diff viewer) and chooses:
@@ -388,9 +390,15 @@ title. Re-running it is safe:
   - its SOP is retired: skipped.
 - Each skip, re-conversion and its reason is in the import report.
 - The importer is the **migration tool**. It is run before go-live (as often as needed, to pick up
-  new and changed Word SOPs) and is not used for SOPs after go-live; new SOPs then come from §6.8.
+  new and changed Word SOPs) and is not used for SOPs after go-live, except for the single
+  re-import below; new SOPs then come from §6.8.
   After go-live an SOP-area import is refused before anything is written, with a message pointing
   to §6.8's Import Word document.
+- **Re-importing a named holdback after go-live** (Jennifer, 2026-12-13). Only a named holdback
+  that is still unpublished can be re-imported, one at a time, from its own Word file into its
+  existing SOP and page. It becomes a new page version (the earlier one stays in history) and
+  any review is cleared. Staff keep reading the Word file. Any other file or SOP is refused, and
+  the general importer stays closed.
 
 **Importing one department.** The source path is always taken under the **SOP root** (the folder
 the app syncs, `FolderSync:Sop:Root`), never under the folder being imported, so it matches the
@@ -602,11 +610,15 @@ Every review checks the change against this spec, the §8.2 tests and the **§7.
   source becomes a new page version (the earlier version still in history), with the review
   cleared and the reason recorded; an Official SOP's changed source is never re-converted; an
   SOP-area import after go-live is refused and writes nothing.
+- **Re-importing a holdback after go-live:** a named holdback's changed Word file converts into the
+  same SOP and page, clears its review and leaves Word official; it can then be reviewed and
+  published on its own. An Official, retired, Not an SOP or unknown file is refused.
 - **Not an SOP:** the form's Word file shows and opens as an ordinary Word file, and never appears
   on the migration list.
 - Hash check: changed content blocks review, publish and archiving; a modified-time change alone
   does not; missing and unreadable files go to the exceptions list.
-- **Archive batches:** a batch contains only published SOPs whose hash matches `ReviewedHash`;
+- **Archive batches:** a batch contains only published SOPs whose hash matches the
+  reviewed (or reconciled) hash;
   forms and other files in the same folder are never in it; Confirm records the archive data only
   for verified files; Incorporate and Decline record the hash looked at.
 - Redirect: while an Official SOP's Word file is in the catalog, the file, its search hit and a
@@ -719,7 +731,7 @@ The rclone configuration is never opened.
 9. Confirm the rclone checks in §8.3 item 7 still hold on the live task (no `--resync` fallback;
    batch size under `--max-delete`).
 10. **Archive in batches.** For each batch (at most 40 files, one department or part of one):
-    - `PrepareArchiveBatch` rechecks each file's hash against `ReviewedHash`; a file that fails is
+    - `PrepareArchiveBatch` rechecks each file's hash against the reviewed (or reconciled) hash; a file that fails is
       left in place on the exceptions list (§6.6);
     - export the batch's file list; move exactly those files with OneDrive web "Move to" into the
       archive folder, same department structure. Forms and other files beside them stay put;
@@ -948,13 +960,13 @@ All in `decosop-online.db`, added by the same idempotent upgrade in the app and 
 
 | Layer | Implementation and handoff |
 |---|---|
-| Query or Command | **Add** Command · PublishHeldBackSop |
-| View / ViewModel | **Add** Exceptions VM offers only the named item's review and publish actions. |
+| Query or Command | **Add** Command · PublishHeldBackSop; a separate Command re-imports one named holdback's changed Word file (§6.7) |
+| View / ViewModel | **Add** Exceptions VM offers only the named item's re-import, review and publish actions. |
 | API, CLI or host contract | **Add** In-process (held-back SopId, expected reviewed evidence) → official or refusal. |
 | Application service and access order | **Add** Require closed migration, recorded holdback membership, individual review and fresh matching evidence. Reuse publication primitive without reopening global migration. |
 | Domain rule or aggregate | **Reuse** Single-SOP review and exact snapshot invariants. A form or unrelated new file cannot enter this path. |
 | Infrastructure port, adapter and tables | **Change** Existing review evidence, membership and Sop official-version writes in one write scope. |
-| Tests | **Add** Held-back source remains Word until single publish; wrong ID, stale hash or page refused; retry adds no second version. |
+| Tests | **Add** Held-back source remains Word until single publish; wrong ID, stale hash or page refused; retry adds no second version. A changed holdback re-imports into the same SOP and page, needs a new review and stays Word-official; any other SOP is refused. |
 
 ### 4.11 · Read exceptions
 
@@ -1035,7 +1047,7 @@ All in `decosop-online.db`, added by the same idempotent upgrade in the app and 
 |---|---|
 | Query or Command | **Add** Command · ConfirmArchiveBatch. Hash-only confirmation; no manual override. |
 | View / ViewModel | **Add** Verification VM shows the outcome per item: original still present, source unreadable, destination missing or unreadable, hash mismatch, superseded, verified. Offer retry of the same batch for uncertain access. Show pending or failed rows on partial batches. |
-| API, CLI or host contract | **Add** In-process (batch ID, item IDs, expected archive destination, operation key) → verified and outstanding items. A supplied path or chosen profile is not proof of a move. |
+| API, CLI or host contract | **Add** In-process (batch ID, item IDs, expected archive destination) → verified and outstanding items. A supplied path or chosen profile is not proof of a move. A retry is recognised by its entry and destination. |
 | Application service and access order | **Add** Require pending membership; validate archive root and relative destination. Outside the SQLite lock, establish that the original is demonstrably absent (walk from the configured root; access denied, an unreadable folder or failed I/O counts as unreadable, never as absent) and hash the expected archive copy. Inside the write scope reload the active entry and SOP and require Official, unarchived, no unresolved change and a hash matching the reviewed or reconciled hash. Uncertain access leaves the entry pending for retry. Reject stale confirmations after supersession. |
 | Domain rule or aggregate | **Change** Only Pending can become Verified; Superseded cannot; Verified is terminal. Set ArchivedAt (with ArchivedPath and ArchiveBatch) only when the original is demonstrably absent and the archive copy matches. Keep official page unchanged. Profile is attribution only. A repeat for the same entry and destination returns the prior outcome; a contradictory destination is refused. |
 | Infrastructure port, adapter and tables | **Change** Keep the source-presence port and fix its adapter so a false exists check alone is never proof of absence. Read-only hashing under the archive root; no mutating filesystem calls. Commit the entry and the SOP's ArchivedPath, ArchivedAt and ArchiveBatch atomically. OneDrive web move is an operator action outside the transaction. |
