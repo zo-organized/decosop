@@ -5,7 +5,6 @@ using DecoSOP.Services.Online;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Sop.Application;
-using Sop.Application.Commands.AcceptImportedSop;
 using Sop.Domain;
 using Xunit;
 
@@ -180,7 +179,7 @@ public sealed class SopUpgradeAndImportTests : IDisposable
     }
 
     [Fact]
-    public async Task RerunningAChangedSource_NeverOverwrites_ImportedIsFlaggedForReview_OfficialStaysOfficial()
+    public async Task RerunningAChangedSource_ConvertsAWorkingCopyAgain_AnOfficialSopStaysOfficial()
     {
         var waitingFile = Path.Combine(_b.Root, "Waiting.docx");
         var officialFile = Path.Combine(_b.Root, "Accepted.docx");
@@ -191,8 +190,7 @@ public sealed class SopUpgradeAndImportTests : IDisposable
         var records = await _b.Reader.GetByStatesAsync([SopState.Imported]);
         var waiting = records.Single(r => r.SourceRelativePath == "Waiting.docx");
         var official = records.Single(r => r.SourceRelativePath == "Accepted.docx");
-        var accepted = await _b.Accept.HandleAsync(new AcceptImportedSopCommand(official.SopId, "Pat"));
-        Assert.True(accepted.Succeeded, $"{accepted.Outcome} {accepted.Problem} {accepted.Message}");
+        await _b.SeedPublishedAsync(official.SopId);   // official, migration still open (a pilot before go-live)
 
         // Both Word files are edited, then the importer runs again.
         await File.WriteAllBytesAsync(waitingFile, SopBinder.Docx("waiting v2"));
@@ -200,13 +198,13 @@ public sealed class SopUpgradeAndImportTests : IDisposable
         Assert.Equal(0, await ImportAsync());
 
         Assert.Equal(2, await _b.CountAsync("Pages"));
-        Assert.Contains("waiting v1", (await _b.PageAsync(waiting.PageId)).Html);
+        Assert.Contains("waiting v2", (await _b.PageAsync(waiting.PageId)).Html);   // converted again: a new page version
         Assert.Contains("accepted v1", (await _b.PageAsync(official.PageId)).Html);
 
         var flagged = (await _b.Reader.GetByIdAsync(waiting.SopId))!;
-        Assert.Equal((SopState.Flagged, SourceProblem.Changed), (flagged.State, flagged.Exception));
+        Assert.Equal((SopState.Flagged, SourceProblem.None, SopRecord.ReconvertedReason), (flagged.State, flagged.Exception, flagged.FlagReason));
         var review = await _b.ReviewImports.HandleAsync(new());
-        Assert.Contains(review, r => r.SopId == waiting.SopId);
+        Assert.Contains(review.Rows, r => r.Sop.SopId == waiting.SopId);
 
         var kept = (await _b.Reader.GetByIdAsync(official.SopId))!;
         Assert.Equal((SopState.Official, SourceProblem.Changed), (kept.State, kept.Exception));

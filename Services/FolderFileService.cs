@@ -47,6 +47,15 @@ public class FolderFileService<TCat, TFile>(AppDbContext db)
         return dir;
     }
 
+    /// <summary>
+    /// Where the module's files live, without looking for it or creating it: the configured SyncRoot
+    /// even when it is offline, or the local uploads folder only when none is configured. Use this,
+    /// not <see cref="GetUploadDirectory"/>, to decide whether a file is gone: the fallback there
+    /// turns an offline folder into an empty one.
+    /// </summary>
+    public static string SourceRoot
+        => string.IsNullOrWhiteSpace(SyncRoot) ? Path.Combine(DataDirectory, FallbackDirName) : SyncRoot;
+
     // --- Categories ---
 
     public async Task<List<TCat>> GetCategoryTreeAsync()

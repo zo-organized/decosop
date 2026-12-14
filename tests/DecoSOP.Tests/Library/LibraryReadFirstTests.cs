@@ -8,7 +8,6 @@ using Library.Application.Abstractions;
 using Library.Application.Commands.PreparePreview;
 using Library.Application.Queries.GetFileReading;
 using Library.Domain;
-using Sop.Application.Commands.AcceptImportedSop;
 using Sop.Application.Commands.ImportWordSop;
 using Xunit;
 
@@ -308,8 +307,10 @@ public sealed class LibraryReadFirstTests : IAsyncLifetime
         await pane.LoadAsync(LibraryArea.Sops, fileId);
         Assert.Equal(["Edit in Word"], pane.EditActions.Select(a => a.Label));
 
-        var accepted = await _s.B.Accept.HandleAsync(new AcceptImportedSopCommand(import.SopId!.Value, "Pat"));
-        Assert.True(accepted.Succeeded, accepted.Message);
+        var reviewed = await _s.B.ReviewAsync(import.SopId!.Value);
+        Assert.True(reviewed.Succeeded, reviewed.Message);
+        var published = await _s.B.GoLiveAsync(import.SopId!.Value);
+        Assert.True(published.Succeeded, published.Message);
 
         // After: the HTML page; Edit page. The Word original has no reading pane of its own any more.
         var after = await RowAsync();

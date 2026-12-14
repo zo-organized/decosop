@@ -11,6 +11,8 @@
 @inject FolderSyncBackgroundService SyncService
 @inject DecoSOP.Services.Search.SearchIndexService SearchIndex
 @inject DecoSOP.Services.Search.SearchIndexBackgroundService Indexer
+@inject DecoSOP.Services.Backup.BinderBackupStatus BackupStatus
+@inject Microsoft.Extensions.Options.IOptions<DecoSOP.Services.Backup.BinderBackupOptions> BackupOptions
 @implements IDisposable
 
 <PageTitle>Settings - DecoLibrary</PageTitle>
@@ -230,6 +232,40 @@
             pages exist only on this server — they are not in OneDrive — so keep a recent copy somewhere safe.
         </p>
         <a href="/api/settings/export-online-db" class="btn btn-sm btn-primary">Export Online Binder</a>
+
+        <h3 class="h6 mt-3">Automatic backup</h3>
+        @if (string.IsNullOrWhiteSpace(BackupOptions.Value.Folder))
+        {
+            <p class="text-muted small">Not set up on this server.</p>
+        }
+        else
+        {
+            <div class="doc-meta">
+                <div class="doc-meta-row">
+                    <span class="doc-meta-label">Folder</span>
+                    <span>@BackupOptions.Value.Folder</span>
+                </div>
+                <div class="doc-meta-row">
+                    <span class="doc-meta-label">Last run</span>
+                    @if (BackupStatus.Last is not { } run)
+                    {
+                        <span>Not yet since the app started; the first run is about 5 minutes after it starts.</span>
+                    }
+                    else if (run.Result.Succeeded)
+                    {
+                        <span>@run.At.ToLocalTime().ToString("g"): verified backup made</span>
+                    }
+                    else
+                    {
+                        <span class="text-danger">@run.At.ToLocalTime().ToString("g"): failed. @run.Result.Message</span>
+                    }
+                </div>
+                <div class="doc-meta-row">
+                    <span class="doc-meta-label">Last verified backup</span>
+                    <span>@(BackupStatus.LastVerified is { } ok ? $"{ok.At.ToLocalTime():g}: {ok.Result.BackupPath}" : "None since the app started")</span>
+                </div>
+            </div>
+        }
     </div>
 
     <div class="settings-section">

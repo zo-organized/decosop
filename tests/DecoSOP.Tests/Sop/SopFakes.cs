@@ -17,6 +17,10 @@ internal sealed class FakeSopWorld : ISopUnitOfWork, ISopReader, ISopPageDirecto
     public Dictionary<int, SopRecord> Sops { get; } = [];
     public List<OfficialVersion> Versions { get; } = [];
     public Dictionary<int, SourceFileHash> Files { get; } = [];
+    public MigrationClosure? Closure { get; set; }
+    public Dictionary<int, MigrationMember> Members { get; } = [];
+    public List<SourceResolution> Resolutions { get; } = [];
+    public List<ArchiveBatch> Batches { get; } = [];
     public int Notifications { get; private set; }
     public int Scopes { get; private set; }
     private int _nextId = 100;
@@ -57,6 +61,23 @@ internal sealed class FakeSopWorld : ISopUnitOfWork, ISopReader, ISopPageDirecto
     public Task<SourceFileHash> HashAsync(int catalogId, CancellationToken ct = default)
         => Task.FromResult(Files.GetValueOrDefault(catalogId) ?? SourceFileHash.Missing);
 
+    public Task<IReadOnlyDictionary<int, SopPageFacts>> GetFactsAsync(IReadOnlyCollection<int> pageIds, CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyDictionary<int, SopPageFacts>>(pageIds.Where(Pages.ContainsKey).Distinct()
+            .ToDictionary(id => id, id => new SopPageFacts(id, Pages[id].Title, Pages[id].SectionId, Pages[id].SectionId?.ToString() ?? "", Pages[id].Version, false)));
+
+    public Task<IReadOnlyList<SopRecord>> GetAllAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<SopRecord>>(Sops.Values.ToList());
+    public Task<IReadOnlyList<OfficialVersionStamp>> GetOfficialVersionStampsAsync(CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<OfficialVersionStamp>>(Versions.OrderBy(v => v.SopId).ThenBy(v => v.Number)
+            .Select(v => new OfficialVersionStamp(v.OfficialVersionId, v.SopId, v.Number, v.CreatedAt, v.SavedBy, v.Reason)).ToList());
+    Task<MigrationClosure?> ISopReader.GetMigrationClosureAsync(CancellationToken ct) => Task.FromResult(Closure);
+    public Task<IReadOnlyList<MigrationMember>> GetMigrationMembersAsync(CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<MigrationMember>>(Members.Values.ToList());
+    public Task<IReadOnlyList<SourceResolution>> GetResolutionsAsync(int sopId, CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<SourceResolution>>(Resolutions.Where(r => r.SopId == sopId).ToList());
+    public Task<IReadOnlyList<ArchiveBatch>> GetBatchesAsync(CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<ArchiveBatch>>(Batches.AsEnumerable().Reverse().ToList());
+    Task<ArchiveBatch?> ISopReader.GetBatchAsync(int batchId, CancellationToken ct) => Task.FromResult(Batches.FirstOrDefault(b => b.ArchiveBatchId == batchId));
+
     public Task<IReadOnlyList<int>> GetPageIdsInSectionAsync(int sectionId, bool includeSubsections, CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<int>>(PageSections.Where(p => p.Value == sectionId).Select(p => p.Key).ToList());
 
@@ -83,6 +104,10 @@ internal sealed class FakeSopWorld : ISopUnitOfWork, ISopReader, ISopPageDirecto
         private readonly Dictionary<int, int?> _sections;
         private readonly Dictionary<int, SopRecord> _sops;
         private readonly int _versions;
+        private readonly MigrationClosure? _closure;
+        private readonly Dictionary<int, MigrationMember> _members;
+        private readonly int _resolutions;
+        private readonly int _batches;
         private readonly Dictionary<int, SopRecord> _sopSnapshots;
         private bool _committed;
 
@@ -93,6 +118,10 @@ internal sealed class FakeSopWorld : ISopUnitOfWork, ISopReader, ISopPageDirecto
             _sections = new(w.PageSections);
             _sops = new(w.Sops);
             _versions = w.Versions.Count;
+            _closure = w.Closure;
+            _members = w.Members.ToDictionary(kv => kv.Key, kv => (MigrationMember)Clone(kv.Value));
+            _resolutions = w.Resolutions.Count;
+            _batches = w.Batches.Count;
             _sopSnapshots = w.Sops.ToDictionary(kv => kv.Key, kv => (SopRecord)Clone(kv.Value));
         }
 
@@ -111,6 +140,10 @@ internal sealed class FakeSopWorld : ISopUnitOfWork, ISopReader, ISopPageDirecto
                 _w.PageSections.Clear(); foreach (var kv in _sections) _w.PageSections[kv.Key] = kv.Value;
                 _w.Sops.Clear(); foreach (var kv in _sopSnapshots) _w.Sops[kv.Key] = kv.Value;
                 _w.Versions.RemoveRange(_versions, _w.Versions.Count - _versions);
+                _w.Closure = _closure;
+                _w.Members.Clear(); foreach (var kv in _members) _w.Members[kv.Key] = kv.Value;
+                _w.Resolutions.RemoveRange(_resolutions, _w.Resolutions.Count - _resolutions);
+                _w.Batches.RemoveRange(_batches, _w.Batches.Count - _batches);
             }
             return ValueTask.CompletedTask;
         }
@@ -178,5 +211,47 @@ internal sealed class FakeSopWorld : ISopUnitOfWork, ISopReader, ISopPageDirecto
             _w.Versions.Add(version);
             return Task.CompletedTask;
         }
+
+        // migration
+        public Task<MigrationClosure?> GetMigrationClosureAsync(CancellationToken ct = default) => Task.FromResult(_w.Closure);
+        public Task AddMigrationClosureAsync(MigrationClosure closure, CancellationToken ct = default) { _w.Closure = closure; return Task.CompletedTask; }
+        public Task<IReadOnlyList<SopRecord>> GetUnpublishedImportsAsync(CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyList<SopRecord>>(_w.Sops.Values.Where(s => s.Origin == SopOrigin.WordImport
+                && s.State is SopState.Imported or SopState.Flagged or SopState.Reviewed).ToList());
+        public Task<MigrationMember?> GetMigrationMemberAsync(int sopId, CancellationToken ct = default) => Task.FromResult(_w.Members.GetValueOrDefault(sopId));
+        public Task AddMigrationMemberAsync(MigrationMember member, CancellationToken ct = default) { _w.Members[member.SopId] = member; return Task.CompletedTask; }
+
+        public Task<SourceResolution?> GetResolutionByOperationAsync(string operationId, CancellationToken ct = default)
+            => Task.FromResult(_w.Resolutions.FirstOrDefault(r => r.OperationId == operationId));
+        public Task AddResolutionAsync(SourceResolution resolution, CancellationToken ct = default)
+        {
+            SetId(resolution, nameof(SourceResolution.SourceResolutionId), _w.NextId());
+            _w.Resolutions.Add(resolution);
+            return Task.CompletedTask;
+        }
+
+        public Task<ArchiveBatch?> GetBatchByRequestKeyAsync(string requestKey, CancellationToken ct = default)
+            => Task.FromResult(_w.Batches.FirstOrDefault(b => b.RequestKey == requestKey));
+        public Task<ArchiveBatch?> GetBatchAsync(int batchId, CancellationToken ct = default)
+            => Task.FromResult(_w.Batches.FirstOrDefault(b => b.ArchiveBatchId == batchId));
+        public Task<IReadOnlySet<int>> GetPendingArchiveSopIdsAsync(IReadOnlyCollection<int> sopIds, CancellationToken ct = default)
+            => Task.FromResult<IReadOnlySet<int>>(_w.Batches.SelectMany(b => b.Entries)
+                .Where(e => e.Status == ArchiveEntryStatus.Pending).Select(e => e.SopId).Where(sopIds.Contains).ToHashSet());
+        public Task<ArchiveEntry?> GetPendingArchiveEntryAsync(int sopId, CancellationToken ct = default)
+            => Task.FromResult(_w.Batches.SelectMany(b => b.Entries).FirstOrDefault(e => e.SopId == sopId && e.Status == ArchiveEntryStatus.Pending));
+        public Task UpdateArchiveEntryAsync(ArchiveEntry entry, CancellationToken ct = default) => Task.CompletedTask;
+        public Task AddBatchAsync(ArchiveBatch batch, CancellationToken ct = default)
+        {
+            SetId(batch, nameof(ArchiveBatch.ArchiveBatchId), _w.NextId());
+            foreach (var e in batch.Entries)
+            {
+                SetId(e, nameof(ArchiveEntry.ArchiveEntryId), _w.NextId());
+                SetId(e, nameof(ArchiveEntry.ArchiveBatchId), batch.ArchiveBatchId);
+            }
+            _w.Batches.Add(batch);
+            return Task.CompletedTask;
+        }
+
+        public Task UpdateBatchAsync(ArchiveBatch batch, CancellationToken ct = default) => Task.CompletedTask;
     }
 }

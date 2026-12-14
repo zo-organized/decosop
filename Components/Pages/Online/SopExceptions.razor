@@ -1,0 +1,50 @@
+@page "/sop-exceptions"
+@using DecoSOP.Components.SopWorkflow
+@inject SopExceptionsViewModel Vm
+
+<PageTitle>SOP exceptions - DecoLibrary</PageTitle>
+
+<div class="home-container">
+    <h1 class="h4">SOP exceptions</h1>
+    <p class="small text-muted">Listing these runs no check and clears nothing.</p>
+    @if (Vm.Rows is null)
+    {
+        <p class="text-muted">Loading…</p>
+    }
+    else if (Vm.Rows.Count == 0)
+    {
+        <div class="empty-state"><p class="empty-state-title">No exceptions</p></div>
+    }
+    else
+    {
+        @foreach (var group in Vm.Groups)
+        {
+            <h2 class="h6 mt-3">@SopExceptionsViewModel.PhaseLabel(group.Key) (@group.Count())</h2>
+            <table class="table table-sm">
+                <thead><tr><th>SOP</th><th>Word original</th><th>Reason</th><th>Staff read</th><th>Since</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var r in group)
+                    {
+                        <tr>
+                            <td>@r.Title<div class="small text-muted">@r.Section</div></td>
+                            <td class="small">@r.SourceRelativePath</td>
+                            <td class="small">@r.Reason</td>
+                            <td class="small">@r.OfficialCopy</td>
+                            <td class="small">@r.Since?.ToLocalTime().ToString("MMM d, yyyy")</td>
+                            <td>
+                                @if (SopExceptionsViewModel.ActionHref(r) is { } href)
+                                {
+                                    <a class="btn btn-sm btn-outline-primary" href="@href">@SopExceptionsViewModel.ActionLabel(r)</a>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    }
+</div>
+
+@code {
+    protected override Task OnInitializedAsync() => Vm.LoadAsync();
+}

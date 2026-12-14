@@ -98,7 +98,12 @@ builder.Services.AddSopModule(DecoSOP.Data.BinderDatabase.ConnectionString(onlin
 builder.Services.AddSingleton<Sop.Infrastructure.Persistence.ISopPageStoreFactory, DecoSOP.Services.Library.BinderSopPageStoreFactory>();
 builder.Services.AddSingleton<Sop.Application.Abstractions.ISopPageDirectory, DecoSOP.Services.Library.BinderSopPageDirectory>();
 builder.Services.AddSingleton<Sop.Application.Abstractions.ISopNotifier, DecoSOP.Services.Library.SopNotifier>();
-builder.Services.AddScoped<Sop.Application.Abstractions.ISourceFileCatalog, DecoSOP.Services.Library.CatalogSourceFiles>();
+builder.Services.AddScoped<DecoSOP.Services.Library.CatalogSourceFiles>();
+builder.Services.AddScoped<Sop.Application.Abstractions.ISourceFileCatalog>(sp => sp.GetRequiredService<DecoSOP.Services.Library.CatalogSourceFiles>());
+builder.Services.AddScoped<DecoSOP.Services.Library.WordRevisionReader>();
+builder.Services.AddScoped<DecoSOP.Services.Library.WordRevisionPreview>();
+builder.Services.AddScoped<Sop.Application.Abstractions.IWordSourceConverter, DecoSOP.Services.Library.CatalogWordConverter>();
+builder.Services.AddSingleton<Sop.Application.Abstractions.IArchiveLocations, DecoSOP.Services.Library.ArchiveFolder>();
 builder.Services.AddScoped<DecoSOP.Services.Library.CurrentProfile>();
 builder.Services.AddScoped<DecoSOP.Services.Library.LibraryPageWriter>();
 builder.Services.AddScoped<DecoSOP.Services.Library.OfficialCopyLookup>();
@@ -127,6 +132,12 @@ builder.Services.AddScoped<DecoSOP.Components.Library.SearchHitLinks>();
 builder.Services.AddScoped<DecoSOP.Components.Library.RetiredSopCheck>();
 builder.Services.AddScoped<DecoSOP.Components.Library.FolderSections>();
 builder.Services.AddScoped<DecoSOP.Components.Library.SidebarViewModel>();
+builder.Services.AddTransient<DecoSOP.Components.SopWorkflow.ReviewImportsViewModel>();
+builder.Services.AddTransient<DecoSOP.Components.SopWorkflow.GoLiveViewModel>();
+builder.Services.AddTransient<DecoSOP.Components.SopWorkflow.SopExceptionsViewModel>();
+builder.Services.AddTransient<DecoSOP.Components.SopWorkflow.SourceChangeViewModel>();
+builder.Services.AddTransient<DecoSOP.Components.SopWorkflow.ChangesReportViewModel>();
+builder.Services.AddTransient<DecoSOP.Components.SopWorkflow.ArchiveViewModel>();
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ClientIdentityService>();
@@ -160,6 +171,16 @@ builder.Services.AddSingleton<UpdateService>();
 builder.Services.AddSingleton<SyncNotificationService>();
 builder.Services.AddSingleton<FolderSyncBackgroundService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<FolderSyncBackgroundService>());
+
+// Automatic verified Binder backup (spec §8.1 item 4): off until BinderBackup:Folder is set.
+builder.Services.Configure<DecoSOP.Services.Backup.BinderBackupOptions>(builder.Configuration.GetSection("BinderBackup"));
+builder.Services.AddSingleton<Func<DecoSOP.Services.Backup.BinderBackupRunner>>(sp => () => new DecoSOP.Services.Backup.BinderBackupRunner(
+    onlineDbPath,
+    sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<DecoSOP.Services.Backup.BinderBackupOptions>>().Value,
+    [folderSync.Sop.Root, folderSync.Doc.Root, SopFileService.GetUploadDirectory(), DocumentService.GetUploadDirectory()],
+    TimeProvider.System));
+builder.Services.AddSingleton<DecoSOP.Services.Backup.BinderBackupStatus>();
+builder.Services.AddHostedService<DecoSOP.Services.Backup.BinderBackupBackgroundService>();
 
 var app = builder.Build();
 
@@ -262,6 +283,8 @@ void MapFileApi<TFile>(string module, Library.Domain.LibraryArea area, Func<stri
 MapFileApi<OfficeDocument>("documents", Library.Domain.LibraryArea.Docs, DocumentService.GetUploadDirectory);
 MapFileApi<SopFile>("sops", Library.Domain.LibraryArea.Sops, SopFileService.GetUploadDirectory);
 
+DecoSOP.Services.Library.WordRevisionEndpoints.MapWordRevisions(app);
+
 // Database export endpoint
 app.MapGet("/api/settings/export-db", () =>
 {
@@ -290,6 +313,22 @@ app.MapGet("/api/settings/export-online-db", async () =>
 
 // Printable ONLINE page: a bare document with just the title and content, which the viewer
 // opens in a new tab and prints.
+// Migration downloads (spec Appendix A 4.14, 4.16): the same rows the screens show. Read-only.
+app.MapGet("/api/sop-changes.xlsx", async (string? kind, string? section,
+    Core.Application.Messaging.IQueryHandler<Sop.Application.Queries.GetChangesSinceSwitch.GetChangesSinceSwitchQuery, Sop.Application.Queries.GetChangesSinceSwitch.ChangesSinceSwitch> changes) =>
+{
+    var report = await changes.HandleAsync(new Sop.Application.Queries.GetChangesSinceSwitch.GetChangesSinceSwitchQuery(
+        Enum.TryParse<Sop.Application.Queries.GetChangesSinceSwitch.ChangeKind>(kind, out var k) ? k : null, section));
+    return Results.File(DecoSOP.Services.Library.SopExports.ChangesWorkbook(report),
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"Changes since switching to Binder {DateTime.Now:yyyy-MM-dd}.xlsx");
+});
+
+app.MapGet("/api/sop-archive/{id:int}.csv", async (int id,
+    Core.Application.Messaging.IQueryHandler<Sop.Application.Queries.GetArchiveBatch.GetArchiveBatchQuery, Sop.Application.Queries.GetArchiveBatch.ArchiveManifest?> batches) =>
+    await batches.HandleAsync(new Sop.Application.Queries.GetArchiveBatch.GetArchiveBatchQuery(id)) is { } manifest
+        ? Results.File(DecoSOP.Services.Library.SopExports.ManifestCsv(manifest), "text/csv", $"Archive batch {id}.csv")
+        : Results.NotFound());
+
 app.MapGet("/api/online/pages/{id:int}/print", async (int id, OnlineBinderService online) =>
 {
     var page = await online.GetPageAsync(id);

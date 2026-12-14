@@ -8,21 +8,18 @@ namespace DecoSOP.Services.Library;
 /// <summary>
 /// The SOP file catalog (decosop.db, SopFiles) as the Sop module needs it: find a Word original
 /// by its catalog ID and hash its content. Reading content can hydrate a OneDrive placeholder;
-/// that is intended here, as acceptance must look at the real bytes.
+/// that is intended here, as acceptance must look at the real bytes. A file is Missing only when
+/// its folder was listed and it is not there; an offline or inaccessible folder is Unreadable
+/// (the same walk as <see cref="ArchiveFolder"/>).
 /// </summary>
 public sealed class CatalogSourceFiles(IDbContextFactory<AppDbContext> dbFactory, Func<string> sopRoot) : ISourceFileCatalog
 {
-    public CatalogSourceFiles(IDbContextFactory<AppDbContext> dbFactory) : this(dbFactory, SopFileService.GetUploadDirectory) { }
+    public CatalogSourceFiles(IDbContextFactory<AppDbContext> dbFactory) : this(dbFactory, () => SopFileService.SourceRoot) { }
 
     public async Task<SourceFileHash> HashAsync(int catalogId, CancellationToken ct = default)
     {
-        string? stored;
-        await using (var db = await dbFactory.CreateDbContextAsync(ct))
-            stored = await db.SopFiles.AsNoTracking().Where(f => f.Id == catalogId).Select(f => f.StoredFileName).FirstOrDefaultAsync(ct);
-        if (stored is null) return SourceFileHash.Missing;
-
-        var path = Path.Combine(sopRoot(), stored);
-        if (!File.Exists(path)) return SourceFileHash.Missing;
+        var (presence, path) = await LocateAsync(catalogId, ct);
+        if (path is null) return presence == SourcePresence.Absent ? SourceFileHash.Missing : SourceFileHash.Unreadable;
         try
         {
             await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 81920, useAsync: true);
@@ -30,8 +27,37 @@ public sealed class CatalogSourceFiles(IDbContextFactory<AppDbContext> dbFactory
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return File.Exists(path) ? SourceFileHash.Unreadable : SourceFileHash.Missing;
+            return SourceFileHash.Unreadable;
         }
+    }
+
+    /// <summary>
+    /// The file's bytes, read once, with their hash: what is converted or shown is exactly what the
+    /// hash names. <c>Bytes</c> is null when the file is missing or cannot be read (see the hash's status).
+    /// </summary>
+    public async Task<(SourceFileHash Hash, byte[]? Bytes, string FileName)> ReadAsync(int catalogId, CancellationToken ct = default)
+    {
+        var (presence, path) = await LocateAsync(catalogId, ct);
+        if (path is null) return (presence == SourcePresence.Absent ? SourceFileHash.Missing : SourceFileHash.Unreadable, null, "");
+        try
+        {
+            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 81920, useAsync: true);
+            using var copy = new MemoryStream();
+            await stream.CopyToAsync(copy, ct);
+            var bytes = copy.ToArray();
+            return (new SourceFileHash(SourceFileStatus.Found, SourceHash.Of(bytes)), bytes, Path.GetFileName(path));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return (SourceFileHash.Unreadable, null, "");
+        }
+    }
+
+    private async Task<(SourcePresence Presence, string? FullPath)> LocateAsync(int catalogId, CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var stored = await db.SopFiles.AsNoTracking().Where(f => f.Id == catalogId).Select(f => f.StoredFileName).FirstOrDefaultAsync(ct);
+        return stored is null ? (SourcePresence.Absent, null) : ArchiveFolder.Locate(sopRoot(), stored);
     }
 }
 
