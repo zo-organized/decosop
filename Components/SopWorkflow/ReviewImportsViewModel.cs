@@ -1,5 +1,6 @@
 using Core.Application.Messaging;
 using DecoSOP.Services.Library;
+using DecoSOP.Services.Online;
 using Sop.Application;
 using Sop.Application.Commands.FlagImportedSop;
 using Sop.Application.Commands.MarkNotSop;
@@ -15,12 +16,17 @@ namespace DecoSOP.Components.SopWorkflow;
 /// <summary>A section's group on Review imports, with what can be done to all of it.</summary>
 public sealed record ReviewSectionGroup(int? SectionId, string Name, IReadOnlyList<ReviewImportRow> Rows, bool CanReviewSection);
 
+/// <summary>The working copy open beside the list: the row and the page content, read at the same page version.</summary>
+public sealed record OpenWorkingCopy(ReviewImportRow Row, string Html);
+
 /// <summary>
 /// Review imports (§6.1, Appendix A 4.02–4.06, 4.10): the only place an unpublished working copy
 /// is opened or edited. Before go-live: Mark reviewed (one SOP, or the Imported SOPs of a section),
 /// Flag, Not an SOP. After go-live only named holdbacks are here: re-import a changed Word file,
 /// review, then Publish, one at a time. Every action sends exactly what the screen showed (page version, Word fingerprint), so a
 /// change in between is refused, not overwritten. A workflow boundary, not access control.
+/// Laid out like the Library (§7.2): the list selects, the working copy opens beside it, and what can
+/// be done to one SOP is offered there, on the copy being read.
 /// </summary>
 public sealed class ReviewImportsViewModel(
     IQueryHandler<GetReviewImportsQuery, ReviewImports> query,
@@ -30,11 +36,21 @@ public sealed class ReviewImportsViewModel(
     ICommandHandler<MarkNotSopCommand, SopResult> notSop,
     ICommandHandler<PublishHeldBackSopCommand, SopResult> publishHeldBack,
     ICommandHandler<ReimportHeldBackSopCommand, SopResult> reimport,
+    OnlineBinderService binder,
     CurrentProfile profile)
 {
     public ReviewImports? Imports { get; private set; }
     public string? Message { get; private set; }
     public bool Busy { get; private set; }
+
+    /// <summary>The page picked in the list; null when none is.</summary>
+    public int? SelectedPageId { get; private set; }
+
+    /// <summary>What the preview shows; null while it loads, or when <see cref="Problem"/> says why it cannot.</summary>
+    public OpenWorkingCopy? Open { get; private set; }
+    public string? Problem { get; private set; }
+
+    public bool IsSelected(ReviewImportRow r) => r.Sop.PageId == SelectedPageId;
 
     public bool MigrationClosed => Imports?.MigrationClosed == true;
 
@@ -49,7 +65,42 @@ public sealed class ReviewImportsViewModel(
     /// <summary>Unpublished imports whose Word original could not be confirmed (pre-live exceptions).</summary>
     public IReadOnlyList<ReviewImportRow> Exceptions => Imports?.Rows.Where(r => r.Sop.Exception != SourceProblem.None).ToList() ?? [];
 
-    public async Task LoadAsync() => Imports = await query.HandleAsync(new GetReviewImportsQuery());
+    /// <summary>Lists what is waiting and opens the picked SOP's working copy, or none. Reading changes nothing.</summary>
+    public async Task SelectAsync(int? pageId)
+    {
+        SelectedPageId = pageId;
+        Open = null;
+        Problem = null;
+        Message = null;
+        await RefreshAsync();
+    }
+
+    /// <summary>
+    /// Reads the list and the picked page again. Only a page in the list is ever opened. A page saved
+    /// between the two reads would show other content than the version its actions send, so the list is
+    /// read once more then.
+    /// </summary>
+    private async Task RefreshAsync()
+    {
+        var pageId = SelectedPageId;
+        for (var attempt = 1; ; attempt++)
+        {
+            var imports = await query.HandleAsync(new GetReviewImportsQuery());
+            var row = pageId is null ? null : imports.Rows.FirstOrDefault(r => r.Sop.PageId == pageId);
+            var page = row is null ? null : await binder.GetPageAsync(row.Sop.PageId);
+            if (SelectedPageId != pageId) return;   // another SOP was picked meanwhile; that one's own read shows it
+
+            var sameVersion = page?.Version == row?.PageVersion;
+            if (!sameVersion && attempt < 2) continue;
+
+            Imports = imports;
+            Open = row is not null && page is not null && sameVersion ? new OpenWorkingCopy(row, OnlineHtml.Sanitize(page.Html)) : null;
+            Problem = pageId is null || Open is not null ? null
+                : row is null ? "This SOP is not waiting for review. Pick another one from the list."
+                : "This page was changed while it was being opened. Reload to read it.";
+            return;
+        }
+    }
 
     public static string StateLabel(ReviewImportRow r) => r.Sop.State switch
     {
@@ -65,7 +116,10 @@ public sealed class ReviewImportsViewModel(
 
     public bool CanReimport(ReviewImportRow r) => MigrationClosed && r.IsHoldback;
 
-    /// <summary>The working copy's page in Review imports (the only route that opens it).</summary>
+    /// <summary>This screen with the working copy open beside the list.</summary>
+    public static string SelectHref(int pageId) => $"/review-imports?page={pageId}";
+
+    /// <summary>The working copy on a page of its own, for printing and its history. Opened only from this screen.</summary>
     public static string WorkingCopyHref(ReviewImportRow r) => $"{OfficialCopyLookup.PageHref(r.Sop.PageId)}?review=true";
 
     public static string FixHref(ReviewImportRow r) => $"{OfficialCopyLookup.PageHref(r.Sop.PageId)}/edit?review=true";
@@ -134,7 +188,13 @@ public sealed class ReviewImportsViewModel(
         try
         {
             Message = await action();
-            await LoadAsync();
+            await RefreshAsync();
+            // The SOP was published or marked Not an SOP: the message already says so.
+            if (SelectedPageId is not null && Imports?.Rows.Any(IsSelected) != true)
+            {
+                SelectedPageId = null;
+                Problem = null;
+            }
         }
         finally { Busy = false; }
     }

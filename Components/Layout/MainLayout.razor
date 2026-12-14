@@ -22,7 +22,7 @@
             {
                 <ListPanel Key="@listKey" />
             }
-            else if (Selection.Section is not null)
+            else if (Selection.Section is not null && !LibraryLocation.HasOwnList(Nav.Uri))
             {
                 <SectionContentsColumn />
             }

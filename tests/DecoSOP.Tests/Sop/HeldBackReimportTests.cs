@@ -71,7 +71,7 @@ public sealed class HeldBackReimportTests : IDisposable
     {
         var (held, _) = await LiveAsync();
         var vm = ViewModel();
-        await vm.LoadAsync();
+        await vm.SelectAsync(null);
         var row = Assert.Single(vm.Imports!.Rows);
         Assert.True(vm.CanReimport(row));
 
@@ -242,7 +242,7 @@ public sealed class HeldBackReimportTests : IDisposable
     private ReviewImportsViewModel ViewModel()
     {
         var identity = _b.Identity();
-        return new(_b.ReviewImports, _b.MarkReviewed, _b.MarkSectionReviewed, _b.Flag, _b.NotSop, _b.PublishHeldBack, _b.Reimport,
+        return new(_b.ReviewImports, _b.MarkReviewed, _b.MarkSectionReviewed, _b.Flag, _b.NotSop, _b.PublishHeldBack, _b.Reimport, _b.Binder,
             new CurrentProfile(new AppUserService(_b.CatalogDb, identity), identity));
     }
 }

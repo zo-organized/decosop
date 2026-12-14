@@ -11,130 +11,216 @@
     The workflow screen for imported Word SOPs (spec §6.1): the only place an unpublished working
     copy can be opened or edited. A workflow boundary, not access control: the chosen profile only
     records who did what. Every decision is made by ReviewImportsViewModel; this page shows it.
+
+    Laid out as the Library is: the list picks an SOP, its working copy opens beside it, and the
+    buttons for that one SOP sit above the copy being read. The address names the SOP, so Back works.
 *@
-<div class="home-container">
-    <h1 class="h4">Review imports</h1>
-    @if (Vm.MigrationClosed)
-    {
-        <p class="text-muted small">
-            Go-live has happened. Only SOPs held back at the go/no-go are still here: review each one, then publish it on its own.
-            Until then staff keep reading its Word file. If the Word file changes, re-import it and review it again.
-        </p>
-    }
-    else
-    {
-        <p class="text-muted small">
-            Mark reviewed records the Word file's fingerprint and the page version you checked. Nothing changes for staff:
-            they keep reading the Word files until go-live, when the reviewed pages are published together.
-            Any later change to the Word file or the page means another review. Flag a page whose conversion needs fixing;
-            mark a form <em>Not an SOP</em> to leave it an ordinary Word file.
-        </p>
-    }
-    @* Here rather than in everyone's sidebar, where it invites an accidental publish. *@
-    <p class="small">Go-live readiness and status: <a href="/go-live">Go/no-go</a></p>
-
-    @if (Vm.Message is not null)
-    {
-        <div class="alert alert-info py-2" role="status">@Vm.Message</div>
-    }
-
-    @if (Vm.Imports is null)
-    {
-        <p class="text-muted">Loading…</p>
-    }
-    else if (Vm.Imports.Rows.Count == 0)
-    {
-        <div class="empty-state">
-            <p class="empty-state-title">Nothing waiting for review</p>
+<div class="review-layout">
+    <aside class="list-panel review-list" aria-label="SOPs waiting for review">
+        <div class="list-panel-head">
+            <h2 class="list-panel-title">Review imports</h2>
         </div>
-    }
-    else
-    {
-        @if (Vm.Exceptions.Count > 0)
+        @* Here rather than in everyone's sidebar, where it invites an accidental publish. *@
+        <p class="review-list-note">Go-live readiness and status: <a href="/go-live">Go/no-go</a></p>
+
+        @if (Vm.Imports is null)
         {
-            <h2 class="h6 mt-3">Exceptions (@Vm.Exceptions.Count)</h2>
-            <p class="text-muted small">These could not be reviewed. Staff keep reading the Word file.</p>
-            <table class="table table-sm">
-                <thead><tr><th>SOP</th><th>Original</th><th>Problem</th><th>Since</th></tr></thead>
-                <tbody>
+            <div class="list-panel-empty">Loading…</div>
+        }
+        else if (Vm.Imports.Rows.Count == 0)
+        {
+            <div class="list-panel-empty">Nothing waiting for review</div>
+        }
+        else
+        {
+            @if (Vm.Exceptions.Count > 0)
+            {
+                <div class="review-group">
+                    <h3 class="review-group-title">Exceptions (@Vm.Exceptions.Count)</h3>
+                </div>
+                <p class="review-list-note">These could not be reviewed. Staff keep reading the Word file.</p>
+                <ul class="list-panel-items">
                     @foreach (var r in Vm.Exceptions)
                     {
-                        <tr>
-                            <td><a href="@ReviewImportsViewModel.WorkingCopyHref(r)">@r.Title</a></td>
-                            <td class="small">@r.Sop.SourceRelativePath</td>
-                            <td class="small text-danger">@SopMessages.Problem(r.Sop.Exception)</td>
-                            <td class="small">@r.Sop.ExceptionAt?.ToLocalTime().ToString("MMM d, yyyy")</td>
-                        </tr>
+                        <li class="@(Vm.IsSelected(r) ? "active" : "")">
+                            <a href="@ReviewImportsViewModel.SelectHref(r.Sop.PageId)" class="list-item-link" aria-current="@(Vm.IsSelected(r) ? "page" : null)">
+                                <span class="list-item-title">@r.Title</span>
+                                <span class="review-item-note">@r.Sop.SourceRelativePath</span>
+                                <span class="review-item-note text-danger">@SopMessages.Problem(r.Sop.Exception)</span>
+                                @if (r.Sop.ExceptionAt is { } since)
+                                {
+                                    <span class="review-item-note">Since @since.ToLocalTime().ToString("MMM d, yyyy")</span>
+                                }
+                            </a>
+                        </li>
                     }
-                </tbody>
-            </table>
-        }
+                </ul>
+            }
 
-        @foreach (var group in Vm.Groups)
-        {
-            <div class="d-flex align-items-center gap-2 mt-4">
-                <h2 class="h6 mb-0">@group.Name</h2>
-                @if (group.CanReviewSection)
-                {
-                    <button class="btn btn-sm btn-outline-success" disabled="@Vm.Busy" @onclick="() => ReviewSectionAsync(group)">
-                        Mark section reviewed
-                    </button>
-                }
-            </div>
-            <table class="table table-sm mt-2">
-                <thead><tr><th>SOP</th><th>State</th><th>Original</th><th></th></tr></thead>
-                <tbody>
+            @foreach (var group in Vm.Groups)
+            {
+                <div class="review-group">
+                    <h3 class="review-group-title">@group.Name</h3>
+                    @if (group.CanReviewSection)
+                    {
+                        <button type="button" class="item-action" disabled="@Vm.Busy" @onclick="() => ReviewSectionAsync(group)">
+                            Mark section reviewed
+                        </button>
+                    }
+                </div>
+                <ul class="list-panel-items">
                     @foreach (var r in group.Rows)
                     {
-                        <tr data-sop="@r.Sop.SopId">
-                            <td><a href="@ReviewImportsViewModel.WorkingCopyHref(r)">@r.Title</a> <span class="text-muted small">v@(r.PageVersion)</span></td>
-                            <td class="small">@ReviewImportsViewModel.StateLabel(r)@(r.IsHoldback ? " · held back" : "")</td>
-                            <td class="small">
-                                @if (r.Sop.SourceCatalogId is int src)
-                                {
-                                    <a href="/sops/@src">@r.Sop.SourceRelativePath</a>
-                                }
-                                else
-                                {
-                                    @r.Sop.SourceRelativePath
-                                }
-                            </td>
-                            <td class="text-end text-nowrap">
-                                @if (Vm.CanMarkReviewed(r))
-                                {
-                                    <button class="btn btn-sm btn-success" disabled="@Vm.Busy" @onclick="() => Vm.MarkReviewedAsync(r)">Mark reviewed</button>
-                                }
-                                @if (Vm.CanReimport(r))
-                                {
-                                    <button class="btn btn-sm btn-outline-primary" disabled="@Vm.Busy" @onclick="() => ReimportAsync(r)">Re-import Word file</button>
-                                }
-                                @if (Vm.CanPublish(r))
-                                {
-                                    <button class="btn btn-sm btn-primary" disabled="@Vm.Busy" @onclick="() => PublishAsync(r)">Publish</button>
-                                }
-                                @if (Vm.CanFlag(r))
-                                {
-                                    <button class="btn btn-sm btn-outline-warning" disabled="@Vm.Busy" @onclick="() => Vm.FlagAsync(r)">Flag</button>
-                                }
-                                @if (r.Sop.State == SopState.Flagged)
-                                {
-                                    <a class="btn btn-sm btn-outline-primary" href="@ReviewImportsViewModel.FixHref(r)">Fix</a>
-                                }
-                                @if (Vm.CanMarkNotSop(r))
-                                {
-                                    <button class="btn btn-sm btn-outline-secondary" disabled="@Vm.Busy" @onclick="() => NotSopAsync(r)">Not an SOP</button>
-                                }
-                            </td>
-                        </tr>
+                        <li class="@(Vm.IsSelected(r) ? "active" : "")" data-sop="@r.Sop.SopId">
+                            <a href="@ReviewImportsViewModel.SelectHref(r.Sop.PageId)" class="list-item-link" aria-current="@(Vm.IsSelected(r) ? "page" : null)">
+                                <span class="list-item-title">@r.Title <span class="text-muted small">v@(r.PageVersion)</span></span>
+                                <span class="review-item-note">@ReviewImportsViewModel.StateLabel(r)@(r.IsHoldback ? " · held back" : "")</span>
+                            </a>
+                        </li>
                     }
-                </tbody>
-            </table>
+                </ul>
+            }
         }
-    }
+    </aside>
+
+    <div class="review-preview">
+        @* Stays in view while a long page is read: the buttons, and what the last one did. *@
+        <div class="review-bar">
+        @if (Vm.Message is not null)
+        {
+            <div class="alert alert-info py-2" role="status">@Vm.Message</div>
+        }
+
+        @if (Vm.Open is not null)
+        {
+            var r = Vm.Open.Row;
+            <div class="online-page-bar">
+                <div class="small">
+                    <strong>@ReviewImportsViewModel.StateLabel(r)@(r.IsHoldback ? " · held back" : "")</strong>
+                    <span class="text-muted ms-2">
+                        Word file:
+                        @if (r.Sop.SourceCatalogId is int src)
+                        {
+                            <a href="/sops/@src">@r.Sop.SourceRelativePath</a>
+                        }
+                        else
+                        {
+                            @r.Sop.SourceRelativePath
+                        }
+                    </span>
+                </div>
+                <div class="sop-actions">
+                    @if (Vm.CanMarkReviewed(r))
+                    {
+                        <button class="btn btn-sm btn-success" disabled="@Vm.Busy" @onclick="() => Vm.MarkReviewedAsync(r)">Mark reviewed</button>
+                    }
+                    @if (Vm.CanReimport(r))
+                    {
+                        <button class="btn btn-sm btn-outline-primary" disabled="@Vm.Busy" @onclick="() => ReimportAsync(r)">Re-import Word file</button>
+                    }
+                    @if (Vm.CanPublish(r))
+                    {
+                        <button class="btn btn-sm btn-primary" disabled="@Vm.Busy" @onclick="() => PublishAsync(r)">Publish</button>
+                    }
+                    @if (Vm.CanFlag(r))
+                    {
+                        <button class="btn btn-sm btn-outline-warning" disabled="@Vm.Busy" @onclick="() => Vm.FlagAsync(r)">Flag</button>
+                    }
+                    @if (r.Sop.State == SopState.Flagged)
+                    {
+                        <a class="btn btn-sm btn-outline-primary" href="@ReviewImportsViewModel.FixHref(r)">Fix</a>
+                    }
+                    @if (Vm.CanMarkNotSop(r))
+                    {
+                        <button class="btn btn-sm btn-outline-secondary" disabled="@Vm.Busy" @onclick="() => NotSopAsync(r)">Not an SOP</button>
+                    }
+                    <a class="btn btn-sm btn-outline-secondary" href="@ReviewImportsViewModel.WorkingCopyHref(r)">Full page</a>
+                </div>
+            </div>
+        }
+        </div>
+
+        @if (Vm.Open is { } open)
+        {
+            <article class="online-sheet online-doc">
+                <h1 class="online-doc-title">@open.Row.Title</h1>
+                @if (global::Library.Domain.PageBody.IsEmpty(open.Html))
+                {
+                    <p class="online-empty-body" role="note">This page has no content yet.</p>
+                }
+                else
+                {
+                    @((MarkupString)open.Html)
+                }
+            </article>
+        }
+        else if (Vm.Problem is not null)
+        {
+            <div class="empty-state">
+                <p class="empty-state-title">@Vm.Problem</p>
+            </div>
+        }
+        else if (Vm.Imports is null || Vm.SelectedPageId is not null)
+        {
+            <p class="text-muted">Loading…</p>
+        }
+        else
+        {
+            <div class="home-container">
+                <h1 class="h4">Review imports</h1>
+                @if (Vm.Imports.Rows.Count > 0)
+                {
+                    <p>Pick an SOP from the list to read its converted page here.</p>
+                }
+                @if (Vm.MigrationClosed)
+                {
+                    <p class="text-muted small">
+                        Go-live has happened. Only SOPs held back at the go/no-go are still here: review each one, then publish it on its own.
+                        Until then staff keep reading its Word file. If the Word file changes, re-import it and review it again.
+                    </p>
+                }
+                else
+                {
+                    <p class="text-muted small">
+                        Mark reviewed records the Word file's fingerprint and the page version you checked. Nothing changes for staff:
+                        they keep reading the Word files until go-live, when the reviewed pages are published together.
+                        Any later change to the Word file or the page means another review. Flag a page whose conversion needs fixing;
+                        mark a form <em>Not an SOP</em> to leave it an ordinary Word file.
+                    </p>
+                }
+            </div>
+        }
+    </div>
 </div>
 
 @code {
-    protected override Task OnInitializedAsync() => Vm.LoadAsync();
+    /// <summary>The SOP picked in the list, named by its Binder page.</summary>
+    [SupplyParameterFromQuery(Name = "page")] public int? PageId { get; set; }
+
+    private bool shown;
+    private int? shownPageId;
+    private bool bringIntoView;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // The layout re-renders this page without a new address too; only an address change is a pick.
+        if (shown && shownPageId == PageId) return;
+        shown = true;
+        shownPageId = PageId;
+        bringIntoView = PageId is not null;
+        await Vm.SelectAsync(PageId);
+    }
+
+    /// <summary>
+    /// Once a pick is on the screen, shows the top of its page and its place in the list. Only the
+    /// address's query changes between picks, so the browser would keep the last page's scroll position.
+    /// </summary>
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!bringIntoView || (Vm.Open is null && Vm.Problem is null)) return;
+        bringIntoView = false;
+        await JS.InvokeVoidAsync("decoLayout.showPick", ".review-list");
+    }
 
     private async Task ReviewSectionAsync(ReviewSectionGroup group)
     {

@@ -2395,6 +2395,31 @@ html {
 
 .library-section-hint { padding: 2rem 0.5rem; }
 
+/* Review imports: its own list column, then the working copy being read. The negative margins put
+   the list where the Library's middle column sits, against the menu and the header. */
+.review-layout { display: flex; align-items: flex-start; gap: 1.25rem; margin: -0.6rem 0 0 -2rem; }
+.review-list { width: 300px; }
+.review-preview { flex: 1; min-width: 0; }
+/* Stays under the header (2.5rem) while the page scrolls. */
+.review-bar { position: sticky; top: 2.5rem; z-index: 1; display: flex; flex-direction: column; gap: 0.6rem; padding: 0.6rem 0; background: #fff; }
+.review-bar > * { margin: 0; }
+.review-list-note { margin: 0; padding: 0.4rem 0.75rem; color: #5b6b80; font-size: 0.78rem; }
+.review-item-note { display: block; color: #5b6b80; font-size: 0.74rem; overflow-wrap: anywhere; }
+.review-group {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.35rem 0 0.35rem 0.75rem;
+    background: #eef2f8;
+    border-top: 1px solid #dde3ec;
+}
+.review-group-title { flex: 1; min-width: 0; margin: 0; font-size: 0.78rem; font-weight: 700; color: #3d4f66; overflow-wrap: anywhere; }
+
+@media print {
+    .review-layout { margin: 0; }
+    .review-bar { position: static; }
+}
+
 /* Visible keyboard focus everywhere in the three columns. */
 .section-tree a:focus-visible,
 .section-tree button:focus-visible,
