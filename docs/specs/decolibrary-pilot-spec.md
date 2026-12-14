@@ -825,9 +825,16 @@ Publish, with no profile check (§6.1), 2026-12-13.
    answer decides how an archived original is recovered (§8.4 step 12). Rehearse one sample under
    the service account with the chosen archive folder before any live move.
 
+6. **Publishing everything at once, without checking each SOP first.** Jennifer is leaning towards
+   this for the first go-live (2026-12-14), because reviewing every SOP would take a long time. Not
+   decided. Until it is, §6.1 and §8.4 stand as written.
+7. **A "Not yet checked" label,** only if item 6 goes ahead: should a page published without a check
+   say so until someone checks it? Without a label, every SOP is recorded as Reviewed although
+   nobody checked it. A label needs a small code change. Open; Jennifer is unsure (2026-12-14).
+
 **Separate**
 
-6. **GitHub runner on DECO-HOST** (`actions.runner.Susguine-decosop.DECO-HOST`) — stopped since
+8. **GitHub runner on DECO-HOST** (`actions.runner.Susguine-decosop.DECO-HOST`) — stopped since
    2026-12-03, unused by releases; leave stopped or remove.
 
 ## Appendix A. Layer-by-layer use-case implementation tables
