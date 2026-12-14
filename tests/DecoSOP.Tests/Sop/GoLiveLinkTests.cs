@@ -76,7 +76,7 @@ public sealed class GoLiveLinkTests : IDisposable
             .AddSingleton(_b.Sync)
             .AddSingleton<ContextMenuState>()
             .AddSingleton(new ReviewImportsViewModel(_b.ReviewImports, _b.MarkReviewed, _b.MarkSectionReviewed, _b.Flag, _b.NotSop,
-                _b.PublishHeldBack, _b.Reimport, new CurrentProfile(new AppUserService(_b.CatalogDb, identity), identity)));
+                _b.PublishHeldBack, _b.Reimport, _b.Binder, new CurrentProfile(new AppUserService(_b.CatalogDb, identity), identity)));
         await using var provider = services.BuildServiceProvider();
         await using var renderer = new HtmlRenderer(provider, NullLoggerFactory.Instance);
         return await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<TScreen>()).ToHtmlString());

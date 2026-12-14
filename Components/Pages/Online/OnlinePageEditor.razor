@@ -277,7 +277,7 @@ else
 
             await JS.InvokeVoidAsync("onlineEditor.markClean", HostId);
             leaving = true;
-            Nav.NavigateTo(FromReview ? $"{Base}/page/{pageId}?review=true" : $"{Base}/page/{pageId}");
+            Nav.NavigateTo(AfterEditing(pageId));
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
@@ -294,8 +294,13 @@ else
         if (IsNew)
             Nav.NavigateTo(SelectedSection is int sid ? $"{Base}/section/{sid}" : Base);
         else
-            Nav.NavigateTo(FromReview ? $"{Base}/page/{Id}?review=true" : $"{Base}/page/{Id}");
+            Nav.NavigateTo(AfterEditing(Id!.Value));
     }
+
+    /// <summary>Back to where editing started: a working copy is read beside the Review imports list.</summary>
+    private string AfterEditing(int pageId) => FromReview
+        ? DecoSOP.Components.SopWorkflow.ReviewImportsViewModel.SelectHref(pageId)
+        : $"{Base}/page/{pageId}";
 
     /// <summary>Ask before leaving the editor with unsaved changes.</summary>
     private async Task ConfirmLeave(LocationChangingContext context)

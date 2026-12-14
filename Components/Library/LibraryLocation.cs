@@ -32,6 +32,9 @@ public static class LibraryLocation
         catch (ArgumentException) { return null; }
     }
 
+    /// <summary>Review imports has a list column of its own, which takes the place of the section's contents.</summary>
+    public static bool HasOwnList(string uri) => Starts(PathOf(uri), "/review-imports");
+
     /// <summary>Which area a URL belongs to, or null for pages that belong to neither (Settings, Favorites).</summary>
     public static LibraryArea? AreaOf(string uri)
     {
