@@ -483,9 +483,11 @@ The JS is kept small and only does what the browser has to do itself:
 ## Other services
 
 - **`PdfConversionService`** (static): runs `soffice --headless --convert-to pdf` into
-  `doc-uploads/previews/`, using a flattened file name derived from `StoredFileName`. The cached
-  PDF is reused while its mtime is at least the source's. A `ConcurrentDictionary<string, Task>`
-  makes sure each file is converted only once at a time. It also owns LibreOffice discovery
+  `doc-uploads/previews/`, in a folder per file. The cached PDF's name holds the SHA-256 of the
+  file's content and a version of the font rules, so an edited file or changed rules always make a
+  new PDF. A `ConcurrentDictionary<string, Task>` makes sure each file is converted only once at a
+  time, and conversions take turns. LibreOffice runs on the app's own profile
+  (`LibreOfficeProfile`), which shows Word's Aptos fonts in Carlito. It also owns LibreOffice discovery
   (`FindSoffice`, cached), which the text extractor reuses.
 - **`OfficeProtocol`** (static): maps extensions to `ms-word`, `ms-excel` or `ms-powerpoint` and
   builds `scheme:ofe|u|<url>` from `OpenBase` (an https base gets percent-encoded path segments;

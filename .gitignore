@@ -66,6 +66,7 @@ installer-output/
 uploads/
 sop-uploads/
 doc-uploads/
+libreoffice-profile/
 
 ## Python
 __pycache__/

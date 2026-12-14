@@ -2310,12 +2310,11 @@ html {
     color: #e3e3e3;
     font-size: 0.85rem;
     text-decoration: none;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;   /* long names wrap: the menu is too narrow for some of them */
     border-radius: 3px;
 }
 
+.section-link > .pin-icon { flex-shrink: 0; }
 .section-row.selected .section-link { color: white; font-weight: 600; }
 .section-link:hover { color: white; }
 
