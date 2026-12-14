@@ -67,7 +67,7 @@ public static class PdfConversionService
                 digest = Convert.ToHexStringLower(await SHA256.HashDataAsync(copy));
             }
 
-            var cached = Path.Combine(folder, digest + ".pdf");
+            var cached = Path.Combine(folder, $"{digest}.{LibreOfficeProfile.Version}.pdf");
             if (File.Exists(cached)) return cached;
             var completion = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
             var active = ActiveConversions.GetOrAdd(cached, completion.Task);
@@ -119,10 +119,11 @@ public static class PdfConversionService
                 return null;
             }
 
+            var profile = LibreOfficeProfile.Prepare(Path.Combine(DocumentService.DataDirectory, "libreoffice-profile"));
             var psi = new ProcessStartInfo
             {
                 FileName = soffice,
-                Arguments = $"--headless --norestore --convert-to pdf --outdir \"{previewDir}\" \"{sourceFilePath}\"",
+                Arguments = $"{profile} --headless --norestore --convert-to pdf --outdir \"{previewDir}\" \"{sourceFilePath}\"",
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
