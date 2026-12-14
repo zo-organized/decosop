@@ -123,7 +123,7 @@ public sealed class ReviewImportsPreviewTests : IDisposable
         vm = Screen(always);
         await vm.SelectAsync(page);
         Assert.Null(vm.Open);
-        Assert.Contains("Pick it again", vm.Problem);
+        Assert.Contains("Reload to read it", vm.Problem);
     }
 
     [Fact]

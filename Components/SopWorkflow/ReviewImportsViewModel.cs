@@ -97,7 +97,7 @@ public sealed class ReviewImportsViewModel(
             Open = row is not null && page is not null && sameVersion ? new OpenWorkingCopy(row, OnlineHtml.Sanitize(page.Html)) : null;
             Problem = pageId is null || Open is not null ? null
                 : row is null ? "This SOP is not waiting for review. Pick another one from the list."
-                : "This page was changed while it was being opened. Pick it again.";
+                : "This page was changed while it was being opened. Reload to read it.";
             return;
         }
     }

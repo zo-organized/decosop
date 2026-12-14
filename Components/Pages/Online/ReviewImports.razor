@@ -84,14 +84,16 @@
     </aside>
 
     <div class="review-preview">
+        @* Stays in view while a long page is read: the buttons, and what the last one did. *@
+        <div class="review-bar">
         @if (Vm.Message is not null)
         {
             <div class="alert alert-info py-2" role="status">@Vm.Message</div>
         }
 
-        @if (Vm.Open is { } open)
+        @if (Vm.Open is not null)
         {
-            var r = open.Row;
+            var r = Vm.Open.Row;
             <div class="online-page-bar">
                 <div class="small">
                     <strong>@ReviewImportsViewModel.StateLabel(r)@(r.IsHoldback ? " · held back" : "")</strong>
@@ -135,9 +137,13 @@
                     <a class="btn btn-sm btn-outline-secondary" href="@ReviewImportsViewModel.WorkingCopyHref(r)">Full page</a>
                 </div>
             </div>
+        }
+        </div>
 
+        @if (Vm.Open is { } open)
+        {
             <article class="online-sheet online-doc">
-                <h1 class="online-doc-title">@r.Title</h1>
+                <h1 class="online-doc-title">@open.Row.Title</h1>
                 @if (global::Library.Domain.PageBody.IsEmpty(open.Html))
                 {
                     <p class="online-empty-body" role="note">This page has no content yet.</p>
@@ -193,6 +199,7 @@
 
     private bool shown;
     private int? shownPageId;
+    private bool bringIntoView;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -200,7 +207,19 @@
         if (shown && shownPageId == PageId) return;
         shown = true;
         shownPageId = PageId;
+        bringIntoView = PageId is not null;
         await Vm.SelectAsync(PageId);
+    }
+
+    /// <summary>
+    /// Once a pick is on the screen, shows the top of its page and its place in the list. Only the
+    /// address's query changes between picks, so the browser would keep the last page's scroll position.
+    /// </summary>
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!bringIntoView || (Vm.Open is null && Vm.Problem is null)) return;
+        bringIntoView = false;
+        await JS.InvokeVoidAsync("decoLayout.showPick", ".review-list");
     }
 
     private async Task ReviewSectionAsync(ReviewSectionGroup group)
