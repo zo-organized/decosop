@@ -233,6 +233,9 @@ earlier review is cancelled, and Word stays official until the SOP is reviewed a
 - This is a **workflow boundary, not access control.** Anyone who opens Review imports can use it;
   the chosen profile only records who did. A named reviewer owns it during the pilot (§10). An
   enforceable restriction needs real sign-in (§9).
+- The **go/no-go screen**, which has the Publish button, is not in the sidebar. It is reached from a
+  link on Review imports (Jennifer, 2026-12-13). This makes an accidental publish less likely; it
+  does not restrict who can open the page.
 
 - **Pre-pilot pages (D15):** a Binder SOP page with no SOP record, including pages from earlier
   trial imports, is readable and labelled **"Pre-pilot, not an official SOP"**. Edit and restore
@@ -545,6 +548,19 @@ Differences already approved: the three-column layout, removal of the Local/Onli
 the sidebar Favorites block, one Upload and one New subfolder per section (PR #8). Known difference
 **not yet fixed**: PR #8 put direct Office links on middle-column rows ("Open original", "Open in
 Word/Excel"); §7.2 removes them.
+
+Approved for the migration and go-live work (PR #13), Jennifer, 2026-12-13:
+
+1. Review imports: **Accept** becomes **Mark reviewed**, with Flag, Fix and Not an SOP. A review no
+   longer makes the SOP official; staff keep reading the Word file until go-live (§6.1).
+2. Three new SOP sidebar links, visible to everyone: Exceptions, Changes since switch and Archive.
+   The go/no-go screen is linked from Review imports, not from the sidebar (§6.1).
+3. **Not an SOP** removes the form's Binder working copy; its Word file reads as an ordinary Word
+   file (§6.7).
+4. Re-running the importer before go-live converts a changed Word file again and replaces
+   corrections made on its working copy; the earlier version stays in the page history (§6.7).
+5. After go-live the importer refuses SOP imports and points to New page or Import Word document
+   (§6.7, §6.8).
 
 ## 8. Release plan
 
@@ -937,7 +953,7 @@ All in `decosop-online.db`, added by the same idempotent upgrade in the app and 
 | Layer | Implementation and handoff |
 |---|---|
 | Query or Command | **Add** Query · GetMigrationReadiness |
-| View / ViewModel | **Add** Go/no-go VM displays candidates, evidence, exclusions, reasons and named holdbacks. |
+| View / ViewModel | **Add** Go/no-go VM displays candidates, evidence, exclusions, reasons and named holdbacks. Reached from a link on Review imports, not from the sidebar. |
 | API, CLI or host contract | **Add** In-process migration summary → versioned manifest and per-item projected findings. |
 | Application service and access order | **Add** Read migration phase and candidates, compare current source evidence and reviewed page versions, classify discrepancies. A preview of readiness cannot authorize a later publish. |
 | Domain rule or aggregate | **Reuse** Shared eligibility rules on projected facts; aggregate: none. Forms are excluded and missing files are visible blockers. |
