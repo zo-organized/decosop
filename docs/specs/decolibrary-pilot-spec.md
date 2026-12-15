@@ -236,6 +236,10 @@ earlier review is cancelled, and Word stays official until the SOP is reviewed a
 - The **go/no-go screen**, which has the Publish button, is not in the sidebar. It is reached from a
   link on Review imports (Jennifer, 2026-12-13). This makes an accidental publish less likely; it
   does not restrict who can open the page.
+- **Anyone may press Publish** (Jennifer, 2026-12-13). The app makes no check on the chosen
+  profile, or that one is chosen; it only records it. What protects the switch is the go-live
+  checks above, the tick box and the confirmation. Whether and when to go live is still Jennifer's
+  decision (§8.4 step 6).
 
 - **Pre-pilot pages (D15):** a Binder SOP page with no SOP record, including pages from earlier
   trial imports, is readable and labelled **"Pre-pilot, not an official SOP"**. Edit and restore
@@ -803,7 +807,8 @@ The rclone configuration is never opened.
 **Settled:** branch flow (D13) and Docs pages (D11), 2026-12-03; one go-live date, review separate
 from live, archive in verified batches, future SOPs without file moving, what opens where
 (D16–D20), 2026-12-07; archive confirmation by hash only, no manual override, retry the same batch
-on uncertain access and supersede on a reconciled Word change (§8.4), 2026-12-08.
+on uncertain access and supersede on a reconciled Word change (§8.4), 2026-12-08; anyone may press
+Publish, with no profile check (§6.1), 2026-12-13.
 
 **Before review starts**
 
@@ -820,9 +825,16 @@ on uncertain access and supersede on a reconciled Word change (§8.4), 2026-12-0
    answer decides how an archived original is recovered (§8.4 step 12). Rehearse one sample under
    the service account with the chosen archive folder before any live move.
 
+6. **Publishing everything at once, without checking each SOP first.** Jennifer is leaning towards
+   this for the first go-live (2026-12-14), because reviewing every SOP would take a long time. Not
+   decided. Until it is, §6.1 and §8.4 stand as written.
+7. **A "Not yet checked" label,** only if item 6 goes ahead: should a page published without a check
+   say so until someone checks it? Without a label, every SOP is recorded as Reviewed although
+   nobody checked it. A label needs a small code change. Open; Jennifer is unsure (2026-12-14).
+
 **Separate**
 
-6. **GitHub runner on DECO-HOST** (`actions.runner.Susguine-decosop.DECO-HOST`) — stopped since
+8. **GitHub runner on DECO-HOST** (`actions.runner.Susguine-decosop.DECO-HOST`) — stopped since
    2026-12-03, unused by releases; leave stopped or remove.
 
 ## Appendix A. Layer-by-layer use-case implementation tables
