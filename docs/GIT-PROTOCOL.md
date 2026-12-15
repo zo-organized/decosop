@@ -24,12 +24,23 @@ Every arrow is a **pull request**. Nobody commits directly to `development`, `te
 |---|---|---|
 | feature branch (e.g. `feature/sop-module`, `fix/…`, `docs/…`) | One piece of work in progress | You, directly |
 | `development` | Finished features, combined | Pull requests from feature branches only |
-| `testing` *(not created yet)* | A release candidate being validated | Pull requests from `development` only |
-| `main` | What is released for DECO-HOST | Pull requests from `testing` (or `development` until `testing` exists) |
+| `testing` *(not created yet)* | A release candidate being validated. Changes go here **only for testing** | Pull requests from `development` only |
+| `main` | What is released for DECO-HOST. Changes go here **only for a release** | Pull requests from `testing` (or `development` until `testing` exists) |
 | `release/vX.Y.Z` | A fix-only release cut from the previous tag (see Hotfixes) | You, for that release only |
 
 **Why separate branches:** each level is a little more trusted than the one below it. A half-finished
 feature can't break anyone else's work, and nothing reaches DECO-HOST without being tried first.
+
+## Three branch rules
+
+1. **`development` is home base.** Each change goes on a short feature branch made from
+   `development`, and the folder returns to `development` after the merge. `testing` is only for
+   testing and `main` only for releases. Nothing is developed on or branched from either of them.
+2. **Never delete `main`, `development`, or `testing`.** That includes the pull request page's
+   *Delete branch* button after a `development` → `testing` or `testing` → `main` merge.
+3. **Always delete a feature branch once it is merged into `development`**, both on GitHub and
+   locally (Step 5). The one exception is a stack of pull requests, whose branches are deleted once
+   the whole stack is in.
 
 ---
 
@@ -41,6 +52,10 @@ git pull
 git checkout -b feature/my-feature
 git push -u origin feature/my-feature
 ```
+
+(A session that works in a folder of its own uses
+`git worktree add -b feature/my-feature ../decosop-my-feature development` instead; the main folder
+then stays on `development` throughout.)
 
 **Always branch from `development`, freshly pulled — never from `main` or another feature branch.**
 Your work then starts from the latest combined code, and the pull request into `development` shows
@@ -103,6 +118,10 @@ request page. If another session or person still has the branch open in a folder
 branch anyway and tell them, so they remove their folder and local branch. Never delete `development`,
 `testing`, `main`, or a `release/…` branch that is not yet tagged.
 
+**Stacked pull requests** (each one based on the branch of the one before): delete their branches
+once the whole stack is in `development`, not one by one, since deleting a lower branch would close
+the pull requests above it.
+
 ## Step 6 — Promote to `testing` (once it exists)
 
 Pull request: base `testing`, compare `development`. Build a test installer from `testing` and try it
@@ -150,7 +169,7 @@ Used for v2.2.3: `main` held the unreleased Online Binder, but the sync fix had 
 
 | I want to… | Do this |
 |---|---|
-| Start new work | Branch from freshly pulled `development` |
+| Start new work | Short feature branch from freshly pulled `development`; back to `development` after the merge |
 | Save and back up work | Commit, push |
 | Get my feature into `development` | Run tests → pull request → green CI → Jennifer's OK → merge → delete the branch |
 | Ship a release | Pull request into `main` → Jennifer's OK → tag `vX.Y.Z` |
@@ -160,6 +179,9 @@ Used for v2.2.3: `main` held the unreleased Online Binder, but the sync fix had 
 ## Things to never do
 
 - Commit directly to `development`, `testing`, or `main`.
+- Delete `main`, `development`, or `testing`, on GitHub or on any PC, including with the pull request
+  page's *Delete branch* button after a `development` → `testing` or `testing` → `main` merge.
+- Develop on, or branch from, `testing` or `main`. They are only for testing and releases.
 - Merge a pull request with failing CI.
 - Branch new work from `main` or from another feature branch.
 - Merge, tag, or install without Jennifer's explicit word for that step.
