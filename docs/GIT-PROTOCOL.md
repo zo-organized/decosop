@@ -86,16 +86,22 @@ means don't merge.
 **Only with Jennifer's word.** A merge is not a release, and a release is not an installation; each
 needs its own approval.
 
-Then tidy up:
+**Then delete the branch, every time.** Whoever merges does this straight away, as part of the
+merge, so merged branches never pile up:
 
 ```bash
+git push origin --delete feature/my-feature     # GitHub
+git worktree remove ../decosop-my-feature        # only if the branch has a folder of its own
 git checkout development
 git pull
-git branch -d feature/my-feature
-git push origin --delete feature/my-feature
+git branch -d feature/my-feature                 # this PC
 ```
 
-(`-d` refuses to delete unmerged work, so it's a safe check.)
+(`-d` refuses to delete unmerged work, so it's a safe check.) A pull request merged on GitHub keeps
+its commits and its record after the branch is gone, and GitHub offers *Restore branch* on the pull
+request page. If another session or person still has the branch open in a folder, delete the GitHub
+branch anyway and tell them, so they remove their folder and local branch. Never delete `development`,
+`testing`, `main`, or a `release/…` branch that is not yet tagged.
 
 ## Step 6 — Promote to `testing` (once it exists)
 
@@ -146,7 +152,7 @@ Used for v2.2.3: `main` held the unreleased Online Binder, but the sync fix had 
 |---|---|
 | Start new work | Branch from freshly pulled `development` |
 | Save and back up work | Commit, push |
-| Get my feature into `development` | Run tests → pull request → green CI → Jennifer's OK → merge |
+| Get my feature into `development` | Run tests → pull request → green CI → Jennifer's OK → merge → delete the branch |
 | Ship a release | Pull request into `main` → Jennifer's OK → tag `vX.Y.Z` |
 | Ship one urgent fix alone | Hotfix route above |
 | Install on DECO-HOST | Separate approval; exact service name `DecoSOP` |
@@ -158,5 +164,6 @@ Used for v2.2.3: `main` held the unreleased Online Binder, but the sync fix had 
 - Branch new work from `main` or from another feature branch.
 - Merge, tag, or install without Jennifer's explicit word for that step.
 - Force-push to a shared branch.
+- Leave a merged branch behind, on GitHub or on this PC.
 - Delete a branch with unmerged work (`git branch -D`) without checking nothing unique is on it.
 - Use a wildcard to stop or start Windows services on DECO-HOST.
