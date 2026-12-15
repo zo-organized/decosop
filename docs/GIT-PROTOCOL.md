@@ -24,12 +24,25 @@ Every arrow is a **pull request**. Nobody commits directly to `development`, `te
 |---|---|---|
 | feature branch (e.g. `feature/sop-module`, `fix/…`, `docs/…`) | One piece of work in progress | You, directly |
 | `development` | Finished features, combined | Pull requests from feature branches only |
-| `testing` *(not created yet)* | A release candidate being validated | Pull requests from `development` only |
-| `main` | What is released for DECO-HOST | Pull requests from `testing` (or `development` until `testing` exists) |
+| `testing` *(not created yet)* | A release candidate being validated. Changes go here **only for testing** | Pull requests from `development` only |
+| `main` | What is released for DECO-HOST. Changes go here **only for a release** | Pull requests from `testing` (or `development` until `testing` exists) |
 | `release/vX.Y.Z` | A fix-only release cut from the previous tag (see Hotfixes) | You, for that release only |
 
 **Why separate branches:** each level is a little more trusted than the one below it. A half-finished
 feature can't break anyone else's work, and nothing reaches DECO-HOST without being tried first.
+
+**`main`, `development` and `testing` are never deleted**, on GitHub or on any PC. Feature branches
+are the opposite: each one is deleted as soon as it is merged into `development` (Step 5).
+
+## We work on `development`
+
+During development, **the main folder (`zo-organized\decosop`) is always on `development`**. You
+still never commit to `development` itself: each change is made on a feature branch from
+`development`, in a folder of its own (Step 1), so the main folder never leaves `development`. After
+a merge, the feature branch and its folder are deleted and only `development` is left.
+
+`testing` is used only to test a release candidate, and `main` only to release. Nothing else is
+pushed to either.
 
 ---
 
@@ -38,9 +51,13 @@ feature can't break anyone else's work, and nothing reaches DECO-HOST without be
 ```bash
 git checkout development
 git pull
-git checkout -b feature/my-feature
+git worktree add -b feature/my-feature ../decosop-my-feature development
+cd ../decosop-my-feature
 git push -u origin feature/my-feature
 ```
+
+The feature branch gets its own folder (`../decosop-my-feature`), so the main folder stays on
+`development`.
 
 **Always branch from `development`, freshly pulled — never from `main` or another feature branch.**
 Your work then starts from the latest combined code, and the pull request into `development` shows
@@ -150,7 +167,7 @@ Used for v2.2.3: `main` held the unreleased Online Binder, but the sync fix had 
 
 | I want to… | Do this |
 |---|---|
-| Start new work | Branch from freshly pulled `development` |
+| Start new work | Branch from freshly pulled `development`, in its own folder; the main folder stays on `development` |
 | Save and back up work | Commit, push |
 | Get my feature into `development` | Run tests → pull request → green CI → Jennifer's OK → merge → delete the branch |
 | Ship a release | Pull request into `main` → Jennifer's OK → tag `vX.Y.Z` |
@@ -160,6 +177,9 @@ Used for v2.2.3: `main` held the unreleased Online Binder, but the sync fix had 
 ## Things to never do
 
 - Commit directly to `development`, `testing`, or `main`.
+- Delete `main`, `development`, or `testing`, on GitHub or on any PC.
+- Switch the main folder off `development` during development.
+- Push to `testing` for anything but testing, or to `main` for anything but a release.
 - Merge a pull request with failing CI.
 - Branch new work from `main` or from another feature branch.
 - Merge, tag, or install without Jennifer's explicit word for that step.
